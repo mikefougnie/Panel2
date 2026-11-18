@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Panel2</string>
+    <string name="settings_title">Panel2 Preferences</string>
+    <string name="a11y_description">Panel2 uses this to keep its top and bottom panels on screen over other apps and to show which apps you have open in the taskbar. It does not read or collect what is on your screen.</string>
+</resources>

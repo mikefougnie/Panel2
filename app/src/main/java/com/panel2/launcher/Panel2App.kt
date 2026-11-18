@@ -1,0 +1,33 @@
+package com.panel2.launcher
+
+import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+
+class Panel2App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Prefs.init(this)
+        AppRepository.init(this)
+
+        // Keep the app list fresh when apps are installed, updated or removed.
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                AppRepository.refresh()
+                val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                if (intent.action == Intent.ACTION_PACKAGE_REMOVED && !replacing) {
+                    intent.data?.schemeSpecificPart?.let { PanelState.remove(it) }
+                }
+            }
+        }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+}
