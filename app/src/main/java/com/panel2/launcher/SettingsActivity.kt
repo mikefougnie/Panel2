@@ -427,7 +427,7 @@ private fun SettingsScreen(
             item {
                 SwitchRow(
                     "Top panel as tall as the bottom panel",
-                    "Easier to tap. Fullscreen apps slide slightly under it; apps opened in windows fit exactly. Turn off for a slim panel that fits the status bar",
+                    "Easier to tap, but it covers the top of fullscreen apps (Android only leaves room for its own status bar). Best with \"Open apps in windows\" on, where apps fit exactly",
                     settings.tallTopPanel
                 ) { Prefs.setFlag(Keys.TALL_TOP, it) }
             }

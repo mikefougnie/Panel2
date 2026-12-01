@@ -19,6 +19,8 @@ class Panel2App : Application() {
         Prefs.placeStarterApps(SystemActions.defaultLaunchers(this)) { pkg ->
             DesktopStore.addApp(pkg, s.gridColumns, s.gridRows)
         }
+        // The tall top panel covers the top of fullscreen apps, so go back to the slim one once.
+        Prefs.once("slimTopPanel") { Prefs.setFlag(Keys.TALL_TOP, false) }
         // Earlier builds could miss Messages; make sure it's on the desktop once.
         Prefs.once("messagesOnDesktop") {
             SystemActions.messagesPackage(this)?.let { DesktopStore.addApp(it, s.gridColumns, s.gridRows) }
