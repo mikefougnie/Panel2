@@ -31,6 +31,7 @@ class PanelService : AccessibilityService() {
     private var shadeOpen = false
     private var locked = false
     private var registered = false
+    private var lastReason: String? = null
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -51,8 +52,9 @@ class PanelService : AccessibilityService() {
 
         top = PanelOverlay(this, isTop = true)
         bottom = PanelOverlay(this, isTop = false)
-        probe = InsetsProbe(this) { barsVisible, ime ->
-            barsHidden = !barsVisible
+        probe = InsetsProbe(this) { statusVisible, navVisible, ime ->
+            // Only a true fullscreen app (videos, games) hides both bars.
+            barsHidden = !statusVisible && !navVisible
             imeFromInsets = ime
             updateVisibility()
         }.also { it.attach() }
@@ -122,20 +124,31 @@ class PanelService : AccessibilityService() {
         }
     }
 
-    /** Keyboard showing, or notification shade pulled down? */
+    /**
+     * Keyboard showing, or notification shade pulled down? The shade is matched by its window
+     * title so that other big system windows (Samsung pop-up view, edge panels, app windows in
+     * freeform mode) don't hide the panels.
+     */
     private fun checkWindows() {
         val list = try { windows } catch (e: Exception) { emptyList<AccessibilityWindowInfo>() }
         val screenHeight = resources.displayMetrics.heightPixels
         val bounds = Rect()
         val ime = list.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-        val shade = list.any { w ->
-            if (w.type != AccessibilityWindowInfo.TYPE_SYSTEM) {
-                false
-            } else {
-                w.getBoundsInScreen(bounds)
-                bounds.height() > screenHeight / 2
+        var shadeTitle: String? = null
+        val summary = StringBuilder()
+        list.forEach { w ->
+            w.getBoundsInScreen(bounds)
+            val title = w.title?.toString().orEmpty()
+            summary.append(typeName(w.type)).append(" \"").append(title).append("\" ")
+                .append(bounds.width()).append('×').append(bounds.height()).append('\n')
+            val t = title.lowercase()
+            val looksLikeShade = "notification" in t || "shade" in t || "quick" in t || "statusbar" in t
+            if (w.type == AccessibilityWindowInfo.TYPE_SYSTEM && bounds.height() > screenHeight / 2 && looksLikeShade) {
+                shadeTitle = title
             }
         }
+        PanelState.windowsDebug.value = summary.toString().trim()
+        val shade = shadeTitle != null
         if (ime != imeFromWindows || shade != shadeOpen) {
             imeFromWindows = ime
             shadeOpen = shade
@@ -143,14 +156,30 @@ class PanelService : AccessibilityService() {
         }
     }
 
+    private fun typeName(type: Int) = when (type) {
+        AccessibilityWindowInfo.TYPE_APPLICATION -> "app"
+        AccessibilityWindowInfo.TYPE_INPUT_METHOD -> "keyboard"
+        AccessibilityWindowInfo.TYPE_SYSTEM -> "system"
+        AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> "overlay"
+        AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER -> "divider"
+        else -> "type$type"
+    }
+
     private fun updateVisibility() {
         val s = Prefs.state.value
         val fg = PanelState.foreground.value
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val fullscreenApp = s.autoHideFullscreen && fg != null && barsHidden
-        val show = s.overlayEnabled && !locked && !shadeOpen && !fullscreenApp &&
-            !(landscape && s.hideInLandscape) &&
-            (fg == null || fg !in s.hiddenIn)
+        val reason = when {
+            !s.overlayEnabled -> "\"Show panels over other apps\" is off"
+            locked -> "the phone was locked"
+            shadeOpen -> "the notification shade was open"
+            fullscreenApp -> "a fullscreen app hid the system bars"
+            landscape && s.hideInLandscape -> "landscape (hidden by your setting)"
+            fg != null && fg in s.hiddenIn -> "you chose to hide panels in this app"
+            else -> null
+        }
+        val show = reason == null
 
         // The keyboard sits above the navigation bar, so the bottom panel only needs to get out
         // of the way when it is taller than the bar it covers.
@@ -159,6 +188,13 @@ class PanelService : AccessibilityService() {
         val ime = imeFromWindows || imeFromInsets
         top?.setShown(show)
         bottom?.setShown(show && !(ime && bottomOverlapsKeyboard))
+
+        if (reason != null && reason != lastReason) {
+            val app = fg?.let { AppRepository.get(it)?.label ?: it } ?: "home screen"
+            val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
+            PanelState.hideLog.value = (listOf("$time — $app: $reason") + PanelState.hideLog.value).take(8)
+        }
+        lastReason = reason
     }
 
     override fun onInterrupt() {}

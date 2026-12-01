@@ -543,6 +543,32 @@ private fun SettingsScreen(
                 }
             }
 
+            item { SectionTitle("Troubleshooting") }
+            item {
+                val log by PanelState.hideLog.collectAsState()
+                val windowsInfo by PanelState.windowsDebug.collectAsState()
+                var showWindows by remember { mutableStateOf(false) }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("Why the panels last hid", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (log.isEmpty()) "Nothing yet. If the panels disappear, come back here and send a screenshot."
+                            else log.joinToString("\n"),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(onClick = { showWindows = !showWindows }) {
+                            Text(if (showWindows) "Hide window details" else "Show window details")
+                        }
+                        if (showWindows) {
+                            Text(
+                                windowsInfo.ifBlank { "No window information yet (needs taskbar tracking)." },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+
             item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
             item {
                 Text(

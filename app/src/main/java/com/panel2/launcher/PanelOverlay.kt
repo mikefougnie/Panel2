@@ -153,7 +153,7 @@ class PanelOverlay(private val service: PanelService, private val isTop: Boolean
  */
 class InsetsProbe(
     private val service: PanelService,
-    private val onChange: (barsVisible: Boolean, imeVisible: Boolean) -> Unit,
+    private val onChange: (statusVisible: Boolean, navVisible: Boolean, imeVisible: Boolean) -> Unit,
 ) {
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private val view = View(service)
@@ -170,7 +170,11 @@ class InsetsProbe(
             title = "Panel2 insets probe"
         }
         view.setOnApplyWindowInsetsListener { _, insets ->
-            onChange(insets.isVisible(WindowInsets.Type.statusBars()), insets.isVisible(WindowInsets.Type.ime()))
+            onChange(
+                insets.isVisible(WindowInsets.Type.statusBars()),
+                insets.isVisible(WindowInsets.Type.navigationBars()),
+                insets.isVisible(WindowInsets.Type.ime()),
+            )
             insets
         }
         try {

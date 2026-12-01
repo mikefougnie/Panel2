@@ -192,7 +192,10 @@ private fun Modifier.dismissOnTap(onDismiss: () -> Unit): Modifier =
     this.pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) }
 
 @Composable
-private fun panelFontSize(height: Dp): TextUnit = (height.value * 0.42f).coerceIn(11f, 14f).sp
+private fun panelFontSize(height: Dp): TextUnit {
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 420
+    return (height.value * if (narrow) 0.39f else 0.42f).coerceIn(11f, 14f).sp
+}
 
 // ---------------------------------------------------------------------------
 // Menus
@@ -425,7 +428,7 @@ private fun PanelMenuButton(
             .padding(vertical = 2.dp)
             .then(if (active) Modifier.gnomeHighlight(c, RoundedCornerShape(3.dp)) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (iconRes != null) {
@@ -545,11 +548,10 @@ private fun TopBar(
             .panelSurface(c, top = true)
     ) {
         val compact = maxWidth < 480.dp
-        val trayRoom = ((maxWidth - (if (compact) 270.dp else 350.dp)) / 20.dp).toInt().coerceIn(1, 8)
+        val trayRoom = ((maxWidth - (if (compact) 360.dp else 420.dp)) / 20.dp).toInt().coerceIn(1, 8)
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             PanelMenuButton(
-                if (compact) null else "Applications", open == TopMenu.APPS, h.top,
-                iconRes = R.drawable.ic_start_here,
+                "Applications", open == TopMenu.APPS, h.top,
                 onClick = { onToggle(TopMenu.APPS) }, onAnchor = { onAnchor(TopMenu.APPS, it) },
             )
             PanelMenuButton(
@@ -1001,19 +1003,6 @@ private fun ClockMenu(controller: PanelController, close: () -> Unit, modifier: 
         MenuItem("Timers", icon = Icons.Filled.Timer) {
             close()
             controller.start(*SystemActions.timers(context))
-        }
-        MenuSeparator()
-        MenuItem("Phone", icon = Icons.Filled.Call) {
-            close()
-            controller.start(*SystemActions.phone(context))
-        }
-        MenuItem("Messages", icon = Icons.Filled.Sms) {
-            close()
-            controller.start(*SystemActions.messages(context))
-        }
-        MenuItem("Contacts", icon = Icons.Filled.Contacts) {
-            close()
-            controller.start(*SystemActions.contacts(context))
         }
         MenuSeparator()
         MenuItem("Open Calendar", icon = Icons.Filled.Event) {

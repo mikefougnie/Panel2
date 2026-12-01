@@ -197,12 +197,19 @@ object Prefs {
     fun toggleHidden(pkg: String) = toggle("hiddenIn", pkg)
     fun clearLegacyDesktop() = edit { remove("desktop") }
 
-    /** First run only: fill the top panel with phone, messages, contacts, browser and camera. */
-    fun seedLaunchers(pkgs: List<String>) {
-        if (sp.getBoolean("seededLaunchers", false)) return
-        val merged = (list("pinned") + pkgs).distinct()
+    /**
+     * Puts phone, messages, contacts, browser and camera on the desktop (once). Earlier builds
+     * pinned them to the top panel, so they are taken off the panel here.
+     */
+    fun placeStarterApps(pkgs: List<String>, addToDesktop: (String) -> Unit) {
+        if (sp.getBoolean("starterAppsOnDesktop", false)) return
+        if (sp.getBoolean("seededLaunchers", false)) {
+            val remaining = list("pinned").filterNot { it in pkgs }
+            edit { putString("pinned", remaining.joinToString(",")) }
+        }
+        pkgs.forEach(addToDesktop)
         edit {
-            putString("pinned", merged.joinToString(","))
+            putBoolean("starterAppsOnDesktop", true)
             putBoolean("seededLaunchers", true)
         }
     }

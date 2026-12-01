@@ -13,7 +13,10 @@ class Panel2App : Application() {
         Prefs.init(this)
         AppRepository.init(this)
         DesktopStore.init(this)
-        Prefs.seedLaunchers(SystemActions.defaultLaunchers(this))
+        val s = Prefs.state.value
+        Prefs.placeStarterApps(SystemActions.defaultLaunchers(this)) { pkg ->
+            DesktopStore.addApp(pkg, s.gridColumns, s.gridRows)
+        }
 
         // Keep the app list fresh when apps are installed, updated or removed.
         val filter = IntentFilter().apply {

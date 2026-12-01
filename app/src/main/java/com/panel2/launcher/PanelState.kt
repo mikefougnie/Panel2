@@ -22,6 +22,10 @@ object PanelState {
 
     val serviceConnected = MutableStateFlow(false)
 
+    /** Troubleshooting: why the panels last hid, and the windows Android last reported. */
+    val hideLog = MutableStateFlow<List<String>>(emptyList())
+    val windowsDebug = MutableStateFlow("")
+
     @Volatile
     var service: PanelService? = null
 
