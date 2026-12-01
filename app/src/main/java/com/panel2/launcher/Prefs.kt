@@ -75,7 +75,7 @@ data class PanelSettings(
     /** New windows fill the space between the panels (true) or float in a cascade (false). */
     val fillWorkArea: Boolean = true,
     /** Parrot-style title bars on app windows. */
-    val windowChrome: Boolean = true,
+    val windowChrome: Boolean = false,
     val fileManager: String? = null,
 
     val gridColumns: Int = 5,

@@ -23,6 +23,8 @@ class Panel2App : Application() {
         Prefs.once("slimTopPanel") { Prefs.setFlag(Keys.TALL_TOP, false) }
         // ...and back to the tall one now that Setup explains the "tall cutout" trick.
         Prefs.once("tallTopWithCutout") { Prefs.setFlag(Keys.TALL_TOP, true) }
+        // Window title bars were too rough; turn them off for anyone who got them on by default.
+        Prefs.once("chromeOff") { Prefs.setFlag(Keys.CHROME, false) }
         // Earlier builds could miss Messages; make sure it's on the desktop once.
         Prefs.once("messagesOnDesktop") {
             SystemActions.messagesPackage(this)?.let { DesktopStore.addApp(it, s.gridColumns, s.gridRows) }

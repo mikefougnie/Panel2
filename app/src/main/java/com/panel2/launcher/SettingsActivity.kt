@@ -539,7 +539,7 @@ private fun SettingsScreen(
             item {
                 SwitchRow(
                     "Panel2 window title bars",
-                    "Parrot-style coloured close, minimise and maximise on the left of app windows",
+                    "Experimental: Parrot-style coloured close, minimise and maximise on the left of app windows",
                     settings.windowChrome
                 ) { Prefs.setFlag(Keys.CHROME, it) }
             }
