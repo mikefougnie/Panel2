@@ -21,6 +21,8 @@ class Panel2App : Application() {
         }
         // The tall top panel covers the top of fullscreen apps, so go back to the slim one once.
         Prefs.once("slimTopPanel") { Prefs.setFlag(Keys.TALL_TOP, false) }
+        // ...and back to the tall one now that Setup explains the "tall cutout" trick.
+        Prefs.once("tallTopWithCutout") { Prefs.setFlag(Keys.TALL_TOP, true) }
         // Earlier builds could miss Messages; make sure it's on the desktop once.
         Prefs.once("messagesOnDesktop") {
             SystemActions.messagesPackage(this)?.let { DesktopStore.addApp(it, s.gridColumns, s.gridRows) }

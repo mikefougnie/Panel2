@@ -202,6 +202,17 @@ private fun SettingsScreen(
                 ) { open(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
             }
             item {
+                val h = computePanelHeights(context, settings)
+                val roomy = h.statusBar.value >= h.top.value - 2f
+                SetupRow(
+                    "Room for the tall top panel",
+                    if (roomy) "Done: apps start below the top panel"
+                    else "Developer options › Drawing › Simulate a display with a cutout › Tall cutout. " +
+                        "This makes Android's status bar taller so apps leave room for the panel",
+                    roomy,
+                ) { open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS), Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
+            }
+            item {
                 SetupRow(
                     "Windowed apps (optional)",
                     if (freeform) "Freeform windows are on"
@@ -427,7 +438,7 @@ private fun SettingsScreen(
             item {
                 SwitchRow(
                     "Top panel as tall as the bottom panel",
-                    "Easier to tap, but it covers the top of fullscreen apps (Android only leaves room for its own status bar). Best with \"Open apps in windows\" on, where apps fit exactly",
+                    "Easier to tap. Turn on the \"Tall cutout\" developer option (see Setup) so apps start below it",
                     settings.tallTopPanel
                 ) { Prefs.setFlag(Keys.TALL_TOP, it) }
             }
