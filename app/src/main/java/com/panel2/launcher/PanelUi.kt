@@ -201,7 +201,8 @@ private fun Modifier.dismissOnTap(onDismiss: () -> Unit): Modifier =
 @Composable
 private fun panelFontSize(height: Dp): TextUnit {
     val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 420
-    return (height.value * if (narrow) 0.39f else 0.42f).coerceIn(11f, 14f).sp
+    // Text stays at its normal size even when the panel is made taller.
+    return (height.value * if (narrow) 0.39f else 0.42f).coerceIn(11f, if (narrow) 12.5f else 13f).sp
 }
 
 // ---------------------------------------------------------------------------

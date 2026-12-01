@@ -64,7 +64,7 @@ data class PanelSettings(
     val overlayEnabled: Boolean = true,
     val coverSystemBars: Boolean = true,
     val matchBarHeights: Boolean = true,
-    val tallTopPanel: Boolean = false,
+    val tallTopPanel: Boolean = true,
     val topHeight: Int = 30,
     val bottomHeight: Int = 44,
     val autoHideFullscreen: Boolean = false,
@@ -72,6 +72,8 @@ data class PanelSettings(
     val maxTasks: Int = 15,
 
     val windowedApps: Boolean = false,
+    /** New windows fill the space between the panels (true) or float in a cascade (false). */
+    val fillWorkArea: Boolean = true,
     val fileManager: String? = null,
 
     val gridColumns: Int = 5,
@@ -114,6 +116,7 @@ object Keys {
     const val AUTO_HIDE = "autoHideFullscreen"
     const val HIDE_LANDSCAPE = "hideInLandscape"
     const val WINDOWED = "windowedApps"
+    const val FILL_AREA = "fillWorkArea"
     const val SPECIAL_ICONS = "showSpecialIcons"
     const val ICON_LABELS = "iconLabels"
 }
@@ -173,6 +176,7 @@ object Prefs {
             hideInLandscape = sp.getBoolean(Keys.HIDE_LANDSCAPE, d.hideInLandscape),
             maxTasks = sp.getInt("maxTasks", d.maxTasks),
             windowedApps = sp.getBoolean(Keys.WINDOWED, d.windowedApps),
+            fillWorkArea = sp.getBoolean(Keys.FILL_AREA, d.fillWorkArea),
             fileManager = sp.getString("fileManager", null),
             gridColumns = sp.getInt("gridColumns", d.gridColumns),
             gridRows = sp.getInt("gridRows", d.gridRows),

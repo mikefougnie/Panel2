@@ -427,7 +427,7 @@ private fun SettingsScreen(
             item {
                 SwitchRow(
                     "Top panel as tall as the bottom panel",
-                    "Easier to tap. It covers a little of the top of apps; turn off for a slim panel that fits the status bar exactly",
+                    "Easier to tap. Fullscreen apps slide slightly under it; apps opened in windows fit exactly. Turn off for a slim panel that fits the status bar",
                     settings.tallTopPanel
                 ) { Prefs.setFlag(Keys.TALL_TOP, it) }
             }
@@ -524,6 +524,13 @@ private fun SettingsScreen(
                     else "Needs freeform windows turned on in Developer options (see Setup)",
                     settings.windowedApps
                 ) { Prefs.setFlag(Keys.WINDOWED, it) }
+            }
+            item {
+                SwitchRow(
+                    "Windows fill the space between the panels",
+                    "Off: windows open smaller and cascade, like a desktop",
+                    settings.fillWorkArea
+                ) { Prefs.setFlag(Keys.FILL_AREA, it) }
             }
             item {
                 val fm = SystemActions.fileManager(context)

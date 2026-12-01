@@ -40,6 +40,8 @@ object Windowing {
 
     private fun windowBounds(context: Context): Rect {
         val area = workArea(context)
+        // "Maximised": exactly the space between the two panels, so nothing hides under them.
+        if (Prefs.state.value.fillWorkArea) return Rect(area)
         val density = context.resources.displayMetrics.density
         val step = (28 * density).toInt()
         val w = (area.width() * 0.86f).toInt()
