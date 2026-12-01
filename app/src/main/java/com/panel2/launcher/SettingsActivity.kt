@@ -414,6 +414,13 @@ private fun SettingsScreen(
                     settings.matchBarHeights
                 ) { Prefs.setFlag(Keys.MATCH_HEIGHTS, it) }
             }
+            item {
+                SwitchRow(
+                    "Top panel as tall as the bottom panel",
+                    "Easier to tap. It covers a little of the top of apps; turn off for a slim panel that fits the status bar exactly",
+                    settings.tallTopPanel
+                ) { Prefs.setFlag(Keys.TALL_TOP, it) }
+            }
             if (!settings.matchBarHeights || !settings.coverSystemBars) {
                 item {
                     Column {

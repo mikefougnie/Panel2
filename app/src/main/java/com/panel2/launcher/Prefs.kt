@@ -58,6 +58,7 @@ data class PanelSettings(
     val overlayEnabled: Boolean = true,
     val coverSystemBars: Boolean = true,
     val matchBarHeights: Boolean = true,
+    val tallTopPanel: Boolean = true,
     val topHeight: Int = 30,
     val bottomHeight: Int = 44,
     val autoHideFullscreen: Boolean = false,
@@ -88,6 +89,7 @@ object Keys {
     const val OVERLAY = "overlayEnabled"
     const val COVER_BARS = "coverSystemBars"
     const val MATCH_HEIGHTS = "matchBarHeights"
+    const val TALL_TOP = "tallTopPanel"
     const val AUTO_HIDE = "autoHideFullscreen"
     const val HIDE_LANDSCAPE = "hideInLandscape"
     const val WINDOWED = "windowedApps"
@@ -142,6 +144,7 @@ object Prefs {
             overlayEnabled = sp.getBoolean(Keys.OVERLAY, d.overlayEnabled),
             coverSystemBars = sp.getBoolean(Keys.COVER_BARS, d.coverSystemBars),
             matchBarHeights = sp.getBoolean(Keys.MATCH_HEIGHTS, d.matchBarHeights),
+            tallTopPanel = sp.getBoolean(Keys.TALL_TOP, d.tallTopPanel),
             topHeight = sp.getInt("topHeight", d.topHeight),
             bottomHeight = sp.getInt("bottomHeight", d.bottomHeight),
             autoHideFullscreen = sp.getBoolean(Keys.AUTO_HIDE, d.autoHideFullscreen),

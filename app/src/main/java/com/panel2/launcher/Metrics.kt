@@ -74,8 +74,12 @@ fun computePanelHeights(context: Context, s: PanelSettings): PanelHeights {
     val status = SystemBars.statusBarPx(context) / density
     val nav = SystemBars.navBarPx(context) / density
     val match = s.matchBarHeights && s.coverSystemBars
-    val top = if (match) max(status, 24f) else s.topHeight.toFloat()
     val bottom = if (match) max(nav, 36f) else s.bottomHeight.toFloat()
+    val top = when {
+        s.tallTopPanel -> max(bottom, if (match) status else 24f)
+        match -> max(status, 24f)
+        else -> s.topHeight.toFloat()
+    }
     return PanelHeights(top.dp, bottom.dp, status.dp, nav.dp)
 }
 
