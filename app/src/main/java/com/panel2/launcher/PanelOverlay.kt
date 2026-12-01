@@ -57,6 +57,7 @@ class PanelOverlay(private val service: PanelService, private val isTop: Boolean
     private val owner = OverlayOwner().also { it.start() }
     private val heights = mutableStateOf(computePanelHeights(service, Prefs.state.value))
     private var shown = false
+    private var shownAt = 0L
     private var expanded = false
 
     private val params = overlayParams(
@@ -125,12 +126,22 @@ class PanelOverlay(private val service: PanelService, private val isTop: Boolean
                 expanded = false
                 params.height = collapsedHeightPx()
                 windowManager.addView(view, params)
+                shownAt = System.currentTimeMillis()
             } else {
                 windowManager.removeViewImmediate(view)
             }
             shown = show
         } catch (e: Exception) {
             Log.w("Panel2", "Could not ${if (show) "show" else "hide"} panel", e)
+        }
+    }
+
+    /** If Android dropped our window without telling us, put it back. */
+    fun ensure() {
+        if (shown && !view.isAttachedToWindow && System.currentTimeMillis() - shownAt > 1500) {
+            runCatching { windowManager.removeViewImmediate(view) }
+            shown = false
+            setShown(true)
         }
     }
 

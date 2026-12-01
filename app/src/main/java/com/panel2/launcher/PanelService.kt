@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -36,7 +37,11 @@ class PanelService : AccessibilityService() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            locked = intent.action == Intent.ACTION_SCREEN_OFF || keyguard?.isKeyguardLocked == true
+            locked = when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> true
+                Intent.ACTION_USER_PRESENT -> false
+                else -> keyguard?.isKeyguardLocked == true
+            }
             updateVisibility()
         }
     }
@@ -76,6 +81,20 @@ class PanelService : AccessibilityService() {
             }
         }
         updateVisibility()
+
+        // Watchdog: catches the end of the unlock animation (which sends no event) and puts the
+        // panels back if Android removed them. Checks quickly while locked, slowly otherwise.
+        scope.launch {
+            while (true) {
+                delay(if (locked) 400L else 2_000L)
+                val power = getSystemService(android.os.PowerManager::class.java)
+                val screenOn = power?.isInteractive != false
+                locked = !screenOn || keyguard?.isKeyguardLocked == true
+                top?.ensure()
+                bottom?.ensure()
+                updateVisibility()
+            }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

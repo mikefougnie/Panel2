@@ -435,7 +435,7 @@ private fun SettingsScreen(
             item {
                 SwitchRow(
                     "Hide panels when an app goes fullscreen",
-                    "Videos and games; the panels come back when you swipe the bars in",
+                    "Off: panels always stay up. On: they step aside for videos and games",
                     settings.autoHideFullscreen
                 ) { Prefs.setFlag(Keys.AUTO_HIDE, it) }
             }

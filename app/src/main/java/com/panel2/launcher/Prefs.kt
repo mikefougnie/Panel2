@@ -60,7 +60,7 @@ data class PanelSettings(
     val matchBarHeights: Boolean = true,
     val topHeight: Int = 30,
     val bottomHeight: Int = 44,
-    val autoHideFullscreen: Boolean = true,
+    val autoHideFullscreen: Boolean = false,
     val hideInLandscape: Boolean = false,
     val maxTasks: Int = 15,
 
