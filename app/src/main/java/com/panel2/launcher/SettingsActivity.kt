@@ -443,7 +443,7 @@ private fun SettingsScreen(
             item { SwitchRow("Notification icons in the tray", null, settings.showTray) { Prefs.setFlag(Keys.SHOW_TRAY, it) } }
             item { SwitchRow("Wi-Fi, signal, Bluetooth and sound icons", null, settings.showNetwork) { Prefs.setFlag(Keys.SHOW_NETWORK, it) } }
             item { SwitchRow("Battery", null, settings.showBattery) { Prefs.setFlag(Keys.SHOW_BATTERY, it) } }
-            item { SwitchRow("App names in the window list", null, settings.taskbarLabels) { Prefs.setFlag(Keys.TASKBAR_LABELS, it) } }
+            item { SwitchRow("Show app names in the window list", "Off: icons only", settings.taskbarLabels) { Prefs.setFlag(Keys.TASKBAR_LABELS, it) } }
             item { SwitchRow("24-hour clock", null, settings.use24h) { Prefs.setFlag(Keys.USE_24H, it) } }
             item { SwitchRow("Show seconds", null, settings.showSeconds) { Prefs.setFlag(Keys.SHOW_SECONDS, it) } }
             item { SwitchRow("Show date in clock", "Takes more room on narrow screens", settings.showDate) { Prefs.setFlag(Keys.SHOW_DATE, it) } }

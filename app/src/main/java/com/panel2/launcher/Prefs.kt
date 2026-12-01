@@ -54,7 +54,7 @@ data class PanelSettings(
     val showBattery: Boolean = true,
     val showNetwork: Boolean = true,
     val showTray: Boolean = true,
-    val taskbarLabels: Boolean = true,
+    val taskbarLabels: Boolean = false,
     val overlayEnabled: Boolean = true,
     val coverSystemBars: Boolean = true,
     val matchBarHeights: Boolean = true,
