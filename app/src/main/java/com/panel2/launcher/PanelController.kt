@@ -49,6 +49,10 @@ class PanelController(private val context: Context) {
         ).show()
     }
 
+    /** Opens Android's quick settings shade. False if taskbar tracking is off. */
+    fun quickSettings(): Boolean =
+        PanelState.service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS) == true
+
     /** Runs after a short delay so the menu has closed first (matters for screenshots). */
     fun global(action: Int) {
         handler.postDelayed({ PanelState.service?.performGlobalAction(action) }, 300)

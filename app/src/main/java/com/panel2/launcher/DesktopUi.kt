@@ -420,7 +420,7 @@ private fun ItemMenu(
                 onMove()
             }
             MenuItem(
-                if (pkg in settings.pinned) "Remove Launcher from Panel" else "Add Launcher to Panel",
+                if (pkg in settings.pinned) "Unpin from Menu" else "Pin to Top of Menu",
                 icon = Icons.Filled.PushPin
             ) {
                 close()
@@ -680,7 +680,7 @@ fun AppDrawer(
                         else DesktopStore.addApp(app.pkg, settings.gridColumns, settings.gridRows)
                         menuFor = null
                     }
-                    DialogOption(if (app.pkg in settings.pinned) "Remove from top panel" else "Add to top panel") {
+                    DialogOption(if (app.pkg in settings.pinned) "Unpin from menu" else "Pin to top of its menu") {
                         Prefs.togglePinned(app.pkg)
                         menuFor = null
                     }

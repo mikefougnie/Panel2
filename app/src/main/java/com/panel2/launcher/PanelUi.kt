@@ -393,7 +393,7 @@ private fun PinToggle(pkg: String) {
     ) {
         Icon(
             Icons.Filled.PushPin,
-            if (pinned) "Remove from panel" else "Add to panel",
+            if (pinned) "Unpin from menu" else "Pin to top of menu",
             Modifier.size(15.dp),
             tint = if (pinned) c.highlight else c.menuText.copy(alpha = 0.28f)
         )
@@ -549,7 +549,10 @@ fun TopPanelHost(
             settings = settings,
             controller = controller,
             open = open,
-            onSwipeDown = { open = TopMenu.TRAY },
+            onSwipeDown = {
+                open = null
+                if (!controller.quickSettings()) open = TopMenu.TRAY
+            },
             onToggle = { m -> open = if (open == m) null else m },
             onAnchor = { m, x -> if (anchors[m] != x) anchors[m] = x },
         )
@@ -610,18 +613,13 @@ private fun TopBar(
     val h = LocalPanelHeights.current
     val context = LocalContext.current
     val density = LocalDensity.current
-    val apps by AppRepository.apps.collectAsState()
-    val pinned = remember(apps, settings.pinned) {
-        val byPkg = apps.associateBy { it.pkg }
-        settings.pinned.mapNotNull { byPkg[it] }
-    }
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .height(h.top)
             .panelSurface(c, top = true)
             .pointerInput(Unit) {
-                // Swipe down on the panel = pull down the notification list.
+                // Swipe down on the panel = pull down Android's quick settings.
                 val threshold = with(density) { 18.dp.toPx() }
                 var dragged = 0f
                 detectVerticalDragGestures(
@@ -652,32 +650,7 @@ private fun TopBar(
                 onClick = { onToggle(TopMenu.SYSTEM) }, onAnchor = { onAnchor(TopMenu.SYSTEM, it) },
             )
 
-            // Launchers, as in GNOME 2. Long-press to remove.
-            LazyRow(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                verticalAlignment = Alignment.CenterVertically,
-                contentPadding = PaddingValues(horizontal = 4.dp),
-            ) {
-                items(pinned, key = { it.pkg }) { app ->
-                    Box(
-                        Modifier
-                            .fillMaxHeight()
-                            .combinedClickable(
-                                onClick = { controller.launch(app.pkg) },
-                                onLongClick = {
-                                    Prefs.togglePinned(app.pkg)
-                                    Toast.makeText(context, "Removed ${app.label} from the panel", Toast.LENGTH_SHORT).show()
-                                },
-                            )
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(app.icon, app.label, Modifier.size((h.top.value * 0.7f).coerceIn(18f, 26f).dp))
-                    }
-                }
-            }
+            Spacer(Modifier.weight(1f))
 
             if (settings.showTray) {
                 TrayIcons(trayRoom, open == TopMenu.TRAY, { onToggle(TopMenu.TRAY) }, { onAnchor(TopMenu.TRAY, it) })
@@ -1271,7 +1244,7 @@ private fun TaskMenu(
     }
     MenuSeparator()
     MenuItem(
-        if (pkg in settings.pinned) "Remove Launcher from Panel" else "Add Launcher to Panel",
+        if (pkg in settings.pinned) "Unpin from Menu" else "Pin to Top of Menu",
         icon = Icons.Filled.PushPin
     ) {
         close()
