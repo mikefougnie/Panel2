@@ -214,6 +214,11 @@ class ChromeManager(private val service: PanelService) {
         private val blocker = View(service)
 
         fun show(cap: Caption, visibleNow: Boolean) {
+            if (attached && state.value == cap) {
+                // Nothing moved: don't touch the windows (that would trigger another update).
+                if (visible != visibleNow) setVisible(visibleNow)
+                return
+            }
             state.value = cap
             val r = cap.rect
             barParams.x = r.left; barParams.y = r.top
