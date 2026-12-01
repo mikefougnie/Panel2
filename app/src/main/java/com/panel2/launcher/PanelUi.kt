@@ -5,16 +5,20 @@ package com.panel2.launcher
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
 import android.provider.Settings
+import android.text.format.DateUtils
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,39 +51,54 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Accessibility
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AirplanemodeActive
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -91,53 +110,114 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-val PanelHeight = 34.dp
-
 // ---------------------------------------------------------------------------
-// Shared building blocks
+// Clearlooks-style building blocks
 // ---------------------------------------------------------------------------
 
 fun Modifier.panelSurface(c: PanelColors, top: Boolean): Modifier =
     this
         .background(Brush.verticalGradient(listOf(c.panelTop, c.panelBottom)))
         .drawBehind {
-            val y = if (top) size.height - 0.5f else 0.5f
-            drawLine(c.panelEdge, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+            val px = 1.dp.toPx()
+            // bevel highlight along the inner edge, dark line along the outer edge
+            val hlY = if (top) px / 2 else px * 1.5f
+            drawLine(c.panelHighlight, Offset(0f, hlY), Offset(size.width, hlY), px)
+            val edgeY = if (top) size.height - px / 2 else px / 2
+            drawLine(c.panelEdge, Offset(0f, edgeY), Offset(size.width, edgeY), px)
         }
+
+fun Modifier.gnomeButton(c: PanelColors, pressed: Boolean, shape: Shape = RoundedCornerShape(3.dp)): Modifier =
+    this
+        .clip(shape)
+        .background(
+            Brush.verticalGradient(
+                if (pressed) listOf(c.buttonActiveTop, c.buttonActiveBottom) else listOf(c.buttonTop, c.buttonBottom)
+            ),
+            shape
+        )
+        .border(1.dp, c.buttonBorder, shape)
+
+fun Modifier.gnomeHighlight(c: PanelColors, shape: Shape = RoundedCornerShape(2.dp)): Modifier =
+    this
+        .clip(shape)
+        .background(Brush.verticalGradient(listOf(c.highlightTop, c.highlight)), shape)
+        .border(1.dp, c.highlightBorder, shape)
 
 /** Tapping empty space around an open menu closes it. */
 private fun Modifier.dismissOnTap(onDismiss: () -> Unit): Modifier =
     this.pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) }
+
+@Composable
+private fun panelFontSize(height: Dp): TextUnit = (height.value * 0.42f).coerceIn(11f, 14f).sp
+
+// ---------------------------------------------------------------------------
+// Menus
+// ---------------------------------------------------------------------------
+
+sealed class MenuNode
+
+class MenuAction(
+    val label: String,
+    val icon: ImageVector? = null,
+    val iconRes: Int? = null,
+    val image: ImageBitmap? = null,
+    val pinPkg: String? = null,
+    val onLongClick: (() -> Unit)? = null,
+    val action: () -> Unit,
+) : MenuNode()
+
+class SubMenu(
+    val label: String,
+    val icon: ImageVector? = null,
+    val iconRes: Int? = null,
+    val children: List<MenuNode>,
+) : MenuNode()
+
+object MenuSep : MenuNode()
 
 @Composable
 fun MenuBox(
@@ -148,7 +228,7 @@ fun MenuBox(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = LocalPanelColors.current
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(3.dp)
     Column(
         modifier
             .width(width)
@@ -157,10 +237,9 @@ fun MenuBox(
             .background(c.menu, shape)
             .border(1.dp, c.menuBorder, shape)
             .clip(shape)
-            // swallow taps on the menu itself so they don't close it
             .pointerInput(Unit) { detectTapGestures(onTap = { }) }
             .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-            .padding(vertical = 4.dp),
+            .padding(3.dp),
         content = content,
     )
 }
@@ -169,6 +248,7 @@ fun MenuBox(
 fun MenuItem(
     text: String,
     icon: ImageVector? = null,
+    iconRes: Int? = null,
     image: ImageBitmap? = null,
     highlighted: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
@@ -180,24 +260,22 @@ fun MenuItem(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (highlighted) c.highlight else Color.Transparent)
+            .then(if (highlighted) Modifier.gnomeHighlight(c) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {
             image != null -> Image(image, null, Modifier.size(20.dp))
-            icon != null -> Icon(
-                icon, null, Modifier.size(20.dp),
-                tint = if (highlighted) c.highlightText else c.iconTint
-            )
+            iconRes != null -> Image(painterResource(iconRes), null, Modifier.size(20.dp))
+            icon != null -> Icon(icon, null, Modifier.size(20.dp), tint = if (highlighted) c.highlightText else c.iconTint)
             else -> Spacer(Modifier.size(20.dp))
         }
         Spacer(Modifier.width(10.dp))
         Text(
             text,
             color = fg,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -214,39 +292,117 @@ fun MenuSeparator() {
     val c = LocalPanelColors.current
     Box(
         Modifier
-            .padding(vertical = 4.dp, horizontal = 6.dp)
+            .padding(vertical = 3.dp, horizontal = 4.dp)
             .fillMaxWidth()
             .height(1.dp)
-            .background(c.menuBorder.copy(alpha = 0.5f))
+            .background(c.menuBorder.copy(alpha = 0.45f))
     )
 }
 
 @Composable
-private fun MenuHeader(text: String) {
+fun MenuHeader(text: String) {
     val c = LocalPanelColors.current
     Text(
         text,
         color = c.menuText,
         fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
+        fontSize = 13.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
     )
 }
 
-data class MenuEntry(val label: String, val icon: ImageVector, val action: () -> Unit)
-
-/** A list of entries; null means a separator. */
 @Composable
-fun MenuList(entries: List<MenuEntry?>, onDone: () -> Unit) {
-    entries.forEach { e ->
-        if (e == null) {
-            MenuSeparator()
-        } else {
-            MenuItem(e.label, icon = e.icon) {
-                onDone()
-                e.action()
+private fun PinToggle(pkg: String) {
+    val c = LocalPanelColors.current
+    val s by Prefs.state.collectAsState()
+    val pinned = pkg in s.pinned
+    Box(
+        Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .clickable { Prefs.togglePinned(pkg) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Filled.PushPin,
+            if (pinned) "Remove from panel" else "Add to panel",
+            Modifier.size(15.dp),
+            tint = if (pinned) c.highlight else c.menuText.copy(alpha = 0.28f)
+        )
+    }
+}
+
+@Composable
+private fun MenuNodeRow(node: MenuNode, highlighted: Boolean, onSub: (SubMenu) -> Unit, close: () -> Unit) {
+    val c = LocalPanelColors.current
+    when (node) {
+        is MenuSep -> MenuSeparator()
+        is SubMenu -> MenuItem(
+            node.label,
+            icon = node.icon,
+            iconRes = node.iconRes,
+            highlighted = highlighted,
+            trailing = {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp),
+                    tint = if (highlighted) c.highlightText else c.menuText
+                )
+            },
+        ) { onSub(node) }
+        is MenuAction -> {
+            val pkg = node.pinPkg
+            val trailing: (@Composable () -> Unit)? = if (pkg != null) {
+                { PinToggle(pkg) }
+            } else {
+                null
+            }
+            val longClick = node.onLongClick
+            MenuItem(
+                node.label,
+                icon = node.icon,
+                iconRes = node.iconRes,
+                image = node.image,
+                trailing = trailing,
+                onLongClick = if (longClick != null) {
+                    {
+                        close()
+                        longClick()
+                    }
+                } else {
+                    null
+                },
+            ) {
+                close()
+                node.action()
+            }
+        }
+    }
+}
+
+/** A GNOME-style menu: the first column, plus one level of submenu opening to the right. */
+@Composable
+fun CascadeMenu(
+    nodes: List<MenuNode>,
+    close: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp = 185.dp,
+    subWidth: Dp = 215.dp,
+) {
+    var open by remember { mutableStateOf<SubMenu?>(null) }
+    Row(modifier, verticalAlignment = Alignment.Top) {
+        MenuBox(width) {
+            nodes.forEach { node ->
+                MenuNodeRow(node, node === open, { sub -> open = if (open === sub) null else sub }, close)
+            }
+        }
+        val sub = open
+        if (sub != null) {
+            MenuBox(subWidth, Modifier.padding(start = 2.dp), maxHeight = 470.dp, scroll = false) {
+                LazyColumn {
+                    items(sub.children) { child -> MenuNodeRow(child, false, {}, close) }
+                }
             }
         }
     }
@@ -254,9 +410,10 @@ fun MenuList(entries: List<MenuEntry?>, onDone: () -> Unit) {
 
 @Composable
 private fun PanelMenuButton(
-    text: String,
+    text: String?,
     active: Boolean,
-    icon: ImageVector?,
+    height: Dp,
+    iconRes: Int? = null,
     onClick: () -> Unit,
     onAnchor: (Float) -> Unit,
 ) {
@@ -265,63 +422,42 @@ private fun PanelMenuButton(
         Modifier
             .fillMaxHeight()
             .onGloballyPositioned { onAnchor(it.positionInRoot().x) }
-            .background(if (active) c.highlight else Color.Transparent)
+            .padding(vertical = 2.dp)
+            .then(if (active) Modifier.gnomeHighlight(c, RoundedCornerShape(3.dp)) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            Icon(
-                icon, null, Modifier.size(18.dp),
-                tint = if (active) c.highlightText else c.iconTint
-            )
-            Spacer(Modifier.width(4.dp))
+        if (iconRes != null) {
+            Image(painterResource(iconRes), null, Modifier.size((height.value * 0.62f).coerceIn(16f, 24f).dp))
+            if (text != null) Spacer(Modifier.width(4.dp))
         }
-        Text(
-            text,
-            color = if (active) c.highlightText else c.text,
-            fontSize = 13.sp,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun PanelIconButton(icon: ImageVector, description: String, onClick: () -> Unit) {
-    val c = LocalPanelColors.current
-    Box(
-        Modifier
-            .fillMaxHeight()
-            .width(40.dp)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, description, Modifier.size(20.dp), tint = c.text)
+        if (text != null) {
+            Text(
+                text,
+                color = if (active) c.highlightText else c.text,
+                fontSize = panelFontSize(height),
+                maxLines = 1,
+            )
+        }
     }
 }
 
 @Composable
 private fun PanelDivider() {
     val c = LocalPanelColors.current
-    Box(
-        Modifier
-            .padding(vertical = 7.dp)
-            .fillMaxHeight()
-            .width(1.dp)
-            .background(c.panelEdge.copy(alpha = 0.6f))
-    )
+    Row(Modifier.padding(vertical = 6.dp, horizontal = 2.dp).fillMaxHeight()) {
+        Box(Modifier.fillMaxHeight().width(1.dp).background(c.panelEdge.copy(alpha = 0.55f)))
+        Box(Modifier.fillMaxHeight().width(1.dp).background(c.panelHighlight))
+    }
 }
 
 // ---------------------------------------------------------------------------
-// Top panel: Applications / Places / System, launchers, battery, clock
+// Top panel
 // ---------------------------------------------------------------------------
 
-enum class TopMenu { APPS, PLACES, SYSTEM, CLOCK }
+enum class TopMenu { APPS, PLACES, SYSTEM, TRAY, CLOCK }
 
-/**
- * The top panel plus whichever menu is open. When a menu opens it asks its host to grow to
- * full screen (onExpandedChange) so the menu has room and taps outside it can close it.
- */
 @Composable
 fun TopPanelHost(
     controller: PanelController,
@@ -362,26 +498,24 @@ fun TopPanelHost(
                 val containerPx = constraints.maxWidth.toFloat()
                 fun offsetFor(menuWidth: Dp): IntOffset {
                     val w = with(density) { menuWidth.toPx() }
-                    val x = (anchors[current] ?: 0f)
-                        .coerceAtMost(containerPx - w)
-                        .coerceAtLeast(0f)
+                    val x = (anchors[current] ?: 0f).coerceAtMost(containerPx - w).coerceAtLeast(0f)
                     return IntOffset(x.roundToInt(), 0)
                 }
                 when (current) {
-                    TopMenu.APPS -> ApplicationsMenu(
-                        settings, controller, close,
-                        Modifier.offset { offsetFor(382.dp) }
+                    TopMenu.APPS -> CascadeMenu(
+                        applicationsNodes(context, controller), close,
+                        Modifier.offset { offsetFor(402.dp) }
                     )
-                    TopMenu.PLACES -> MenuBox(230.dp, Modifier.offset { offsetFor(230.dp) }) {
-                        MenuList(placesEntries(context, controller), close)
-                    }
-                    TopMenu.SYSTEM -> MenuBox(250.dp, Modifier.offset { offsetFor(250.dp) }) {
-                        MenuList(systemEntries(controller), close)
-                    }
-                    TopMenu.CLOCK -> ClockMenu(
-                        controller, close,
-                        Modifier.align(Alignment.TopEnd)
+                    TopMenu.PLACES -> CascadeMenu(
+                        placesNodes(context, controller), close,
+                        Modifier.offset { offsetFor(200.dp) }, width = 200.dp
                     )
+                    TopMenu.SYSTEM -> CascadeMenu(
+                        systemNodes(controller), close,
+                        Modifier.offset { offsetFor(402.dp) }
+                    )
+                    TopMenu.TRAY -> TrayMenu(controller, close, Modifier.offset { offsetFor(310.dp) })
+                    TopMenu.CLOCK -> ClockMenu(controller, close, Modifier.align(Alignment.TopEnd))
                 }
             }
         }
@@ -397,56 +531,73 @@ private fun TopBar(
     onAnchor: (TopMenu, Float) -> Unit,
 ) {
     val c = LocalPanelColors.current
+    val h = LocalPanelHeights.current
     val context = LocalContext.current
     val apps by AppRepository.apps.collectAsState()
     val pinned = remember(apps, settings.pinned) {
         val byPkg = apps.associateBy { it.pkg }
         settings.pinned.mapNotNull { byPkg[it] }
     }
-    Row(
+    BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .height(PanelHeight)
-            .panelSurface(c, top = true),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(h.top)
+            .panelSurface(c, top = true)
     ) {
-        PanelMenuButton("Applications", open == TopMenu.APPS, Icons.Filled.Apps,
-            { onToggle(TopMenu.APPS) }, { onAnchor(TopMenu.APPS, it) })
-        PanelMenuButton("Places", open == TopMenu.PLACES, null,
-            { onToggle(TopMenu.PLACES) }, { onAnchor(TopMenu.PLACES, it) })
-        PanelMenuButton("System", open == TopMenu.SYSTEM, null,
-            { onToggle(TopMenu.SYSTEM) }, { onAnchor(TopMenu.SYSTEM, it) })
+        val compact = maxWidth < 480.dp
+        val trayRoom = ((maxWidth - (if (compact) 270.dp else 350.dp)) / 20.dp).toInt().coerceIn(1, 8)
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            PanelMenuButton(
+                if (compact) null else "Applications", open == TopMenu.APPS, h.top,
+                iconRes = R.drawable.ic_start_here,
+                onClick = { onToggle(TopMenu.APPS) }, onAnchor = { onAnchor(TopMenu.APPS, it) },
+            )
+            PanelMenuButton(
+                "Places", open == TopMenu.PLACES, h.top,
+                onClick = { onToggle(TopMenu.PLACES) }, onAnchor = { onAnchor(TopMenu.PLACES, it) },
+            )
+            PanelMenuButton(
+                "System", open == TopMenu.SYSTEM, h.top,
+                onClick = { onToggle(TopMenu.SYSTEM) }, onAnchor = { onAnchor(TopMenu.SYSTEM, it) },
+            )
 
-        // Launcher icons, like GNOME 2's panel launchers. Long-press to remove.
-        LazyRow(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight(),
-            verticalAlignment = Alignment.CenterVertically,
-            contentPadding = PaddingValues(horizontal = 4.dp),
-        ) {
-            items(pinned, key = { it.pkg }) { app ->
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .combinedClickable(
-                            onClick = { controller.launch(app.pkg) },
-                            onLongClick = {
-                                Prefs.togglePinned(app.pkg)
-                                Toast.makeText(context, "Removed ${app.label} from the panel", Toast.LENGTH_SHORT).show()
-                            },
-                        )
-                        .padding(horizontal = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(app.icon, app.label, Modifier.size(22.dp))
+            // Launchers, as in GNOME 2. Long-press to remove.
+            LazyRow(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically,
+                contentPadding = PaddingValues(horizontal = 4.dp),
+            ) {
+                items(pinned, key = { it.pkg }) { app ->
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .combinedClickable(
+                                onClick = { controller.launch(app.pkg) },
+                                onLongClick = {
+                                    Prefs.togglePinned(app.pkg)
+                                    Toast.makeText(context, "Removed ${app.label} from the panel", Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(app.icon, app.label, Modifier.size((h.top.value * 0.7f).coerceIn(18f, 26f).dp))
+                    }
                 }
             }
-        }
 
-        if (settings.showBattery) BatteryIndicator()
-        PanelMenuButton(clockText(settings), open == TopMenu.CLOCK, null,
-            { onToggle(TopMenu.CLOCK) }, { onAnchor(TopMenu.CLOCK, it) })
+            if (settings.showTray) {
+                TrayIcons(trayRoom, open == TopMenu.TRAY, { onToggle(TopMenu.TRAY) }, { onAnchor(TopMenu.TRAY, it) })
+            }
+            if (settings.showNetwork) NetworkIndicators(controller)
+            if (settings.showBattery) BatteryIndicator(compact)
+            PanelMenuButton(
+                clockText(settings), open == TopMenu.CLOCK, h.top,
+                onClick = { onToggle(TopMenu.CLOCK) }, onAnchor = { onAnchor(TopMenu.CLOCK, it) },
+            )
+        }
     }
 }
 
@@ -459,7 +610,7 @@ private fun clockText(settings: PanelSettings): String {
         }
     }
     val pattern = buildString {
-        if (settings.showDate) append("EEE MMM d  ")
+        if (settings.showDate) append("EEE MMM d, ")
         append(if (settings.use24h) "HH:mm" else "h:mm")
         if (settings.showSeconds) append(":ss")
         if (!settings.use24h) append(" a")
@@ -468,28 +619,252 @@ private fun clockText(settings: PanelSettings): String {
     return now.format(formatter)
 }
 
+// ----- notification area -----
+
 @Composable
-private fun BatteryIndicator() {
+private fun TrayIcon(n: TrayNotification, size: Dp) {
     val c = LocalPanelColors.current
+    val bmp = n.icon
+    if (bmp != null) {
+        Image(
+            bmp, n.appLabel, Modifier.size(size),
+            colorFilter = if (n.iconIsMask) ColorFilter.tint(c.text) else null
+        )
+    } else {
+        Icon(Icons.Filled.Notifications, n.appLabel, Modifier.size(size), tint = c.text)
+    }
+}
+
+@Composable
+private fun TrayIcons(maxIcons: Int, active: Boolean, onClick: () -> Unit, onAnchor: (Float) -> Unit) {
+    val c = LocalPanelColors.current
+    val h = LocalPanelHeights.current
+    val notes by Tray.notifications.collectAsState()
+    val connected by Tray.connected.collectAsState()
+    val iconSize = (h.top.value * 0.55f).coerceIn(14f, 20f).dp
+    val byApp = remember(notes) { notes.distinctBy { it.pkg } }
+    if (connected && byApp.isEmpty()) return
+    Row(
+        Modifier
+            .fillMaxHeight()
+            .onGloballyPositioned { onAnchor(it.positionInRoot().x) }
+            .padding(vertical = 2.dp)
+            .then(if (active) Modifier.gnomeHighlight(c, RoundedCornerShape(3.dp)) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        if (!connected) {
+            Icon(Icons.Filled.NotificationsOff, "Notifications off", Modifier.size(iconSize), tint = c.dimText)
+        } else {
+            byApp.take(maxIcons).forEach { TrayIcon(it, iconSize) }
+            if (byApp.size > maxIcons) {
+                Text("+${byApp.size - maxIcons}", color = c.text, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrayMenu(controller: PanelController, close: () -> Unit, modifier: Modifier) {
+    val context = LocalContext.current
+    val notes by Tray.notifications.collectAsState()
+    val connected by Tray.connected.collectAsState()
+    MenuBox(310.dp, modifier, maxHeight = 540.dp, scroll = false) {
+        if (!connected) {
+            MenuHeader("Notification icons are off")
+            MenuItem("Turn On Notification Access", icon = Icons.Filled.Notifications) {
+                close()
+                controller.start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        } else if (notes.isEmpty()) {
+            MenuHeader("No notifications")
+        } else {
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(notes, key = { it.key }) { n ->
+                    NotificationRow(
+                        n,
+                        onOpen = {
+                            close()
+                            Tray.open(context, n)
+                        },
+                        onDismiss = { Tray.dismiss(n) },
+                    )
+                }
+            }
+        }
+        MenuSeparator()
+        if (notes.any { it.clearable }) {
+            MenuItem("Clear All", icon = Icons.Filled.ClearAll) { Tray.clearAll() }
+        }
+        if (controller.hasService) {
+            MenuItem("Open Notification Shade", icon = Icons.Filled.Notifications) {
+                close()
+                controller.global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationRow(n: TrayNotification, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    val c = LocalPanelColors.current
+    val time = remember(n.time) {
+        DateUtils.getRelativeTimeSpanString(n.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.padding(top = 2.dp)) {
+            val bmp = n.icon
+            if (bmp != null) {
+                Image(
+                    bmp, null, Modifier.size(20.dp),
+                    colorFilter = if (n.iconIsMask) ColorFilter.tint(c.iconTint) else null
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${n.appLabel} · $time", color = c.dimText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (n.title.isNotBlank()) {
+                Text(n.title, color = c.menuText, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (n.text.isNotBlank()) {
+                Text(n.text, color = c.menuText, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (n.clearable) {
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Close, "Dismiss", Modifier.size(16.dp), tint = c.dimText)
+            }
+        }
+    }
+}
+
+// ----- network, Bluetooth, sound, battery -----
+
+@Composable
+private fun WifiGlyph(level: Int, color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val cx = w / 2
+        val cy = size.height * 0.9f
+        val lit = if (level < 0) 0 else ((level * 3 + 3) / 4).coerceIn(1, 3)
+        val stroke = Stroke(width = w * 0.12f, cap = StrokeCap.Round)
+        for (i in 1..3) {
+            val r = w * 0.24f * i
+            drawArc(
+                color = if (i <= lit) color else color.copy(alpha = 0.3f),
+                startAngle = 225f, sweepAngle = 90f, useCenter = false,
+                topLeft = Offset(cx - r, cy - r), size = Size(r * 2, r * 2), style = stroke,
+            )
+        }
+        drawCircle(if (lit > 0) color else color.copy(alpha = 0.3f), radius = w * 0.08f, center = Offset(cx, cy - w * 0.04f))
+    }
+}
+
+@Composable
+private fun SignalBars(level: Int, color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val gap = size.width * 0.08f
+        val barW = (size.width - gap * 3) / 4
+        for (i in 0 until 4) {
+            val bh = size.height * (i + 1) / 4f
+            drawRoundRect(
+                color = if (i < level) color else color.copy(alpha = 0.3f),
+                topLeft = Offset(i * (barW + gap), size.height - bh),
+                size = Size(barW, bh),
+                cornerRadius = CornerRadius(barW * 0.25f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NetworkIndicators(controller: PanelController) {
+    val c = LocalPanelColors.current
+    val h = LocalPanelHeights.current
+    val context = LocalContext.current
+    val st by produceState(SysStatus()) {
+        while (true) {
+            value = readSysStatus(context)
+            delay(5_000)
+        }
+    }
+    val s = (h.top.value * 0.5f).coerceIn(13f, 18f).dp
+    Row(
+        Modifier
+            .fillMaxHeight()
+            .clickable {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    controller.start(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY), Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                } else {
+                    controller.settings(Settings.ACTION_WIRELESS_SETTINGS)
+                }
+            }
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (st.airplane) {
+            Icon(Icons.Filled.AirplanemodeActive, "Airplane mode", Modifier.size(s), tint = c.text)
+        } else {
+            if (st.wifiConnected || st.wifiEnabled) {
+                WifiGlyph(if (st.wifiConnected) st.wifiLevel else -1, c.text, Modifier.size(s))
+            }
+            if (st.cellLevel >= 0) SignalBars(st.cellLevel, c.text, Modifier.size(s * 0.85f))
+        }
+        if (st.bluetooth) Icon(Icons.Filled.Bluetooth, "Bluetooth on", Modifier.size(s), tint = c.text)
+        when (st.ringerMode) {
+            AudioManager.RINGER_MODE_SILENT -> Icon(Icons.Filled.VolumeOff, "Silent", Modifier.size(s), tint = c.text)
+            AudioManager.RINGER_MODE_VIBRATE -> Icon(Icons.Filled.Vibration, "Vibrate", Modifier.size(s), tint = c.text)
+        }
+    }
+}
+
+@Composable
+private fun BatteryIndicator(compact: Boolean) {
+    val c = LocalPanelColors.current
+    val h = LocalPanelHeights.current
     val context = LocalContext.current
     val battery by produceState(Pair(-1, false)) {
         val bm = context.getSystemService(BatteryManager::class.java)
         while (true) {
-            if (bm != null) {
-                value = Pair(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY), bm.isCharging)
-            }
+            if (bm != null) value = Pair(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY), bm.isCharging)
             delay(30_000)
         }
     }
     if (battery.first < 0) return
-    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier
+            .fillMaxHeight()
+            .clickable {
+                SystemActions.start(context, Intent(Intent.ACTION_POWER_USAGE_SUMMARY), Intent(Settings.ACTION_SETTINGS))
+            }
+            .padding(horizontal = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Icon(
             if (battery.second) Icons.Filled.BatteryChargingFull else Icons.Filled.BatteryFull,
-            null, Modifier.size(16.dp), tint = c.text
+            null, Modifier.size((h.top.value * 0.5f).coerceIn(13f, 18f).dp), tint = c.text
         )
-        Text("${battery.first}%", color = c.text, fontSize = 12.sp)
+        Text("${battery.first}%", color = c.text, fontSize = if (compact) 10.sp else 11.sp)
     }
 }
+
+// ----- menu contents -----
 
 private fun categoryIcon(category: String): ImageVector = when (category) {
     "Accessories" -> Icons.Filled.Build
@@ -503,129 +878,114 @@ private fun categoryIcon(category: String): ImageVector = when (category) {
     else -> Icons.Filled.Apps
 }
 
-@Composable
-private fun ApplicationsMenu(
-    settings: PanelSettings,
-    controller: PanelController,
-    close: () -> Unit,
-    modifier: Modifier,
-) {
-    val c = LocalPanelColors.current
-    val apps by AppRepository.apps.collectAsState()
-    val groups = remember(apps) { apps.groupBy { it.category }.toSortedMap() }
-    var selected by remember { mutableStateOf<String?>(null) }
-
-    Row(modifier, verticalAlignment = Alignment.Top) {
-        MenuBox(170.dp) {
-            if (groups.isEmpty()) MenuItem("Loading…") {}
-            groups.keys.forEach { category ->
-                val isSel = selected == category
-                MenuItem(
-                    category,
-                    icon = categoryIcon(category),
-                    highlighted = isSel,
-                    trailing = {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-                            Modifier.size(16.dp),
-                            tint = if (isSel) c.highlightText else c.menuText
-                        )
-                    },
-                ) { selected = if (isSel) null else category }
-            }
-            MenuSeparator()
-            MenuItem("All Applications…", icon = Icons.Filled.Search) {
-                close()
-                controller.openDrawer()
-            }
-        }
-
-        val list = selected?.let { groups[it] }
-        if (list != null) {
-            MenuBox(210.dp, Modifier.padding(start = 2.dp), maxHeight = 470.dp, scroll = false) {
-                LazyColumn {
-                    items(list, key = { it.pkg }) { app ->
-                        val isPinned = app.pkg in settings.pinned
-                        MenuItem(
-                            app.label,
-                            image = app.icon,
-                            trailing = {
-                                Box(
-                                    Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .clickable { Prefs.togglePinned(app.pkg) },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.Filled.PushPin,
-                                        if (isPinned) "Unpin from panel" else "Pin to panel",
-                                        Modifier.size(16.dp),
-                                        tint = if (isPinned) c.highlight else c.menuText.copy(alpha = 0.3f)
-                                    )
-                                }
-                            },
-                        ) {
-                            close()
-                            controller.launch(app.pkg)
-                        }
-                    }
-                }
-            }
-        }
+private fun applicationsNodes(context: Context, controller: PanelController): List<MenuNode> {
+    val groups = AppRepository.apps.value.groupBy { it.category }.toSortedMap()
+    val s = Prefs.state.value
+    val nodes = mutableListOf<MenuNode>()
+    groups.forEach { (category, apps) ->
+        nodes += SubMenu(category, icon = categoryIcon(category), children = apps.map { app ->
+            MenuAction(
+                app.label,
+                image = app.icon,
+                pinPkg = app.pkg,
+                onLongClick = {
+                    val ok = DesktopStore.addApp(app.pkg, s.gridColumns, s.gridRows)
+                    Toast.makeText(
+                        context,
+                        if (ok) "Added ${app.label} to the desktop" else "The desktop is full",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+            ) { controller.launch(app.pkg) }
+        })
     }
+    if (groups.isEmpty()) nodes += MenuAction("Loading…") {}
+    nodes += MenuSep
+    nodes += MenuAction("All Applications…", icon = Icons.Filled.Search) { controller.openDrawer() }
+    nodes += MenuAction("Add Widget to Desktop…", icon = Icons.Filled.Widgets) { controller.openWidgetPicker() }
+    return nodes
 }
 
-private fun placesEntries(context: Context, controller: PanelController): List<MenuEntry?> = listOf(
-    MenuEntry("Home Folder", Icons.Filled.Folder) { controller.start(*SystemActions.files(context)) },
-    MenuEntry("Desktop", Icons.Filled.DesktopWindows) { controller.showDesktop() },
-    MenuEntry("Documents", Icons.Filled.Description) { controller.start(*SystemActions.folder(context, "Documents")) },
-    MenuEntry("Downloads", Icons.Filled.Download) { controller.start(*SystemActions.downloads(context)) },
-    MenuEntry("Pictures", Icons.Filled.Image) { controller.start(*SystemActions.gallery(context)) },
-    MenuEntry("Music", Icons.Filled.MusicNote) { controller.start(*SystemActions.music(context)) },
-    null,
-    MenuEntry("Computer", Icons.Filled.Computer) { controller.settings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
-    MenuEntry("Network", Icons.Filled.Wifi) { controller.settings(Settings.ACTION_WIRELESS_SETTINGS) },
-    null,
-    MenuEntry("Search for Apps…", Icons.Filled.Search) { controller.openDrawer() },
-)
+private fun placesNodes(context: Context, controller: PanelController): List<MenuNode> {
+    val folder = R.drawable.ic_tango_folder
+    fun open(name: String) = MenuAction(
+        when (name) { "Download" -> "Downloads"; "Movies" -> "Videos"; else -> name },
+        iconRes = folder,
+    ) { controller.start(*SystemActions.folder(context, name)) }
+    return listOf(
+        MenuAction("Home Folder", iconRes = R.drawable.ic_tango_home) { controller.start(*SystemActions.files(context)) },
+        MenuAction("Desktop", iconRes = folder) { controller.showDesktop() },
+        open("Documents"),
+        open("Download"),
+        open("Music"),
+        open("Pictures"),
+        open("Movies"),
+        open("DCIM"),
+        MenuSep,
+        MenuAction("Computer", iconRes = R.drawable.ic_tango_computer) {
+            controller.settings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+        },
+        MenuAction("Network", iconRes = R.drawable.ic_tango_network) {
+            controller.settings(Settings.ACTION_WIRELESS_SETTINGS)
+        },
+        MenuSep,
+        MenuAction("Search for Apps…", icon = Icons.Filled.Search) { controller.openDrawer() },
+    )
+}
 
-private fun systemEntries(controller: PanelController): List<MenuEntry?> {
-    val list = mutableListOf<MenuEntry?>(
-        MenuEntry("Panel Preferences", Icons.Filled.Tune) { controller.openSettings() },
-        MenuEntry("Appearance", Icons.Filled.Palette) { controller.openSettings() },
-        null,
-        MenuEntry("Settings", Icons.Filled.Settings) { controller.settings(Settings.ACTION_SETTINGS) },
-        MenuEntry("Wi-Fi", Icons.Filled.Wifi) { controller.settings(Settings.ACTION_WIFI_SETTINGS) },
-        MenuEntry("Bluetooth", Icons.Filled.Bluetooth) { controller.settings(Settings.ACTION_BLUETOOTH_SETTINGS) },
-        MenuEntry("Display", Icons.Filled.Brightness6) { controller.settings(Settings.ACTION_DISPLAY_SETTINGS) },
-        MenuEntry("Sound", Icons.AutoMirrored.Filled.VolumeUp) { controller.settings(Settings.ACTION_SOUND_SETTINGS) },
-        MenuEntry("Battery", Icons.Filled.BatteryFull) { controller.settings(Intent.ACTION_POWER_USAGE_SUMMARY) },
-        MenuEntry("Storage", Icons.Filled.Storage) { controller.settings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
-        MenuEntry("Apps", Icons.Filled.Apps) { controller.settings(Settings.ACTION_APPLICATION_SETTINGS) },
-        MenuEntry("About Phone", Icons.Filled.PhoneAndroid) { controller.settings(Settings.ACTION_DEVICE_INFO_SETTINGS) },
+private fun systemNodes(controller: PanelController): List<MenuNode> {
+    val preferences = SubMenu("Preferences", icon = Icons.Filled.Tune, children = listOf(
+        MenuAction("Appearance", icon = Icons.Filled.Palette) { controller.openSettings() },
+        MenuAction("Desktop Background", icon = Icons.Filled.Wallpaper) { controller.openSettings() },
+        MenuAction("Panels", icon = Icons.Filled.ViewStream) { controller.openSettings() },
+        MenuSep,
+        MenuAction("Display", icon = Icons.Filled.Brightness6) { controller.settings(Settings.ACTION_DISPLAY_SETTINGS) },
+        MenuAction("Sound", icon = Icons.AutoMirrored.Filled.VolumeUp) { controller.settings(Settings.ACTION_SOUND_SETTINGS) },
+        MenuAction("Wi-Fi", icon = Icons.Filled.Wifi) { controller.settings(Settings.ACTION_WIFI_SETTINGS) },
+        MenuAction("Bluetooth", icon = Icons.Filled.Bluetooth) { controller.settings(Settings.ACTION_BLUETOOTH_SETTINGS) },
+        MenuAction("Keyboard", icon = Icons.Filled.Keyboard) { controller.settings(Settings.ACTION_INPUT_METHOD_SETTINGS) },
+        MenuAction("Date & Time", icon = Icons.Filled.Schedule) { controller.settings(Settings.ACTION_DATE_SETTINGS) },
+        MenuAction("Accessibility", icon = Icons.Filled.Accessibility) { controller.settings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
+    ))
+    val administration = SubMenu("Administration", icon = Icons.Filled.AdminPanelSettings, children = listOf(
+        MenuAction("Apps", icon = Icons.Filled.Apps) { controller.settings(Settings.ACTION_APPLICATION_SETTINGS) },
+        MenuAction("Storage", icon = Icons.Filled.Storage) { controller.settings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
+        MenuAction("Battery", icon = Icons.Filled.BatteryFull) { controller.settings(Intent.ACTION_POWER_USAGE_SUMMARY) },
+        MenuAction("Security", icon = Icons.Filled.Security) { controller.settings(Settings.ACTION_SECURITY_SETTINGS) },
+        MenuAction("Developer Options", icon = Icons.Filled.DeveloperMode) {
+            controller.settings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        },
+        MenuAction("About Phone", icon = Icons.Filled.PhoneAndroid) { controller.settings(Settings.ACTION_DEVICE_INFO_SETTINGS) },
+    ))
+    val nodes = mutableListOf<MenuNode>(
+        preferences,
+        administration,
+        MenuSep,
+        MenuAction("Android Settings", icon = Icons.Filled.Settings) { controller.settings(Settings.ACTION_SETTINGS) },
+        MenuAction("Panel2 Preferences", icon = Icons.Filled.Tune) { controller.openSettings() },
     )
     if (controller.hasService) {
-        list.add(null)
-        list.add(MenuEntry("Notifications", Icons.Filled.Notifications) {
+        nodes += MenuSep
+        nodes += MenuAction("Notifications", icon = Icons.Filled.Notifications) {
             controller.global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
-        })
-        list.add(MenuEntry("Quick Settings", Icons.Filled.Tune) {
-            controller.global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
-        })
-        if (Build.VERSION.SDK_INT >= 28) {
-            list.add(MenuEntry("Take Screenshot", Icons.Filled.Screenshot) {
-                controller.global(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
-            })
-            list.add(MenuEntry("Lock Screen", Icons.Filled.Lock) {
-                controller.global(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
-            })
         }
-        list.add(MenuEntry("Shut Down…", Icons.Filled.PowerSettingsNew) {
+        nodes += MenuAction("Quick Settings", icon = Icons.Filled.Tune) {
+            controller.global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            nodes += MenuAction("Take Screenshot", icon = Icons.Filled.Screenshot) {
+                controller.global(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
+            }
+            nodes += MenuSep
+            nodes += MenuAction("Lock Screen", icon = Icons.Filled.Lock) {
+                controller.global(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+            }
+        }
+        nodes += MenuAction("Shut Down…", icon = Icons.Filled.PowerSettingsNew) {
             controller.global(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
-        })
+        }
     }
-    return list
+    return nodes
 }
 
 @Composable
@@ -633,6 +993,28 @@ private fun ClockMenu(controller: PanelController, close: () -> Unit, modifier: 
     val context = LocalContext.current
     MenuBox(270.dp, modifier) {
         CalendarView()
+        MenuSeparator()
+        MenuItem("Alarms", icon = Icons.Filled.Alarm) {
+            close()
+            controller.start(*SystemActions.alarms(context))
+        }
+        MenuItem("Timers", icon = Icons.Filled.Timer) {
+            close()
+            controller.start(*SystemActions.timers(context))
+        }
+        MenuSeparator()
+        MenuItem("Phone", icon = Icons.Filled.Call) {
+            close()
+            controller.start(*SystemActions.phone(context))
+        }
+        MenuItem("Messages", icon = Icons.Filled.Sms) {
+            close()
+            controller.start(*SystemActions.messages(context))
+        }
+        MenuItem("Contacts", icon = Icons.Filled.Contacts) {
+            close()
+            controller.start(*SystemActions.contacts(context))
+        }
         MenuSeparator()
         MenuItem("Open Calendar", icon = Icons.Filled.Event) {
             close()
@@ -653,8 +1035,8 @@ private fun CalendarView() {
     val titleFormat = remember { DateTimeFormatter.ofPattern("MMMM yyyy") }
     val todayFormat = remember { DateTimeFormatter.ofPattern("EEEE, MMMM d") }
 
-    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-        Text(today.format(todayFormat), color = c.menuText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+    Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Text(today.format(todayFormat), color = c.menuText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -666,11 +1048,8 @@ private fun CalendarView() {
                 tint = c.menuText
             )
             Text(
-                month.format(titleFormat),
-                Modifier.weight(1f),
-                color = c.menuText,
-                textAlign = TextAlign.Center,
-                fontSize = 13.sp,
+                month.format(titleFormat), Modifier.weight(1f),
+                color = c.menuText, textAlign = TextAlign.Center, fontSize = 13.sp,
             )
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month",
@@ -683,39 +1062,26 @@ private fun CalendarView() {
         }
         Row {
             listOf("S", "M", "T", "W", "T", "F", "S").forEach {
-                Text(
-                    it, Modifier.weight(1f), color = c.dimText,
-                    textAlign = TextAlign.Center, fontSize = 11.sp
-                )
+                Text(it, Modifier.weight(1f), color = c.dimText, textAlign = TextAlign.Center, fontSize = 11.sp)
             }
         }
-        val offset = month.atDay(1).dayOfWeek.value % 7 // Sunday first
+        val offset = month.atDay(1).dayOfWeek.value % 7
         val days = month.lengthOfMonth()
         val rows = (offset + days + 6) / 7
         for (r in 0 until rows) {
             Row {
                 for (col in 0 until 7) {
                     val day = r * 7 + col - offset + 1
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(30.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    Box(Modifier.weight(1f).height(30.dp), contentAlignment = Alignment.Center) {
                         if (day in 1..days) {
                             val isToday = month.atDay(day) == today
                             Box(
                                 Modifier
                                     .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isToday) c.highlight else Color.Transparent),
+                                    .then(if (isToday) Modifier.gnomeHighlight(c, CircleShape) else Modifier),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    "$day",
-                                    color = if (isToday) c.highlightText else c.menuText,
-                                    fontSize = 12.sp,
-                                )
+                                Text("$day", color = if (isToday) c.highlightText else c.menuText, fontSize = 12.sp)
                             }
                         }
                     }
@@ -726,7 +1092,7 @@ private fun CalendarView() {
 }
 
 // ---------------------------------------------------------------------------
-// Bottom panel: show desktop, scrollable window list, all apps
+// Bottom panel
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -740,6 +1106,7 @@ fun BottomPanelHost(
     val foreground by PanelState.foreground.collectAsState()
     val serviceOn by PanelState.serviceConnected.collectAsState()
     val apps by AppRepository.apps.collectAsState()
+    val desktop by DesktopStore.items.collectAsState()
     val byPkg = remember(apps) { apps.associateBy { it.pkg } }
     var menuFor by remember { mutableStateOf<String?>(null) }
     val anchors = remember { mutableStateMapOf<String, Float>() }
@@ -762,18 +1129,16 @@ fun BottomPanelHost(
                     .dismissOnTap(close)
             ) {
                 val density = LocalDensity.current
-                val menuWidth = 240.dp
+                val menuWidth = 250.dp
                 val w = with(density) { menuWidth.toPx() }
-                val x = (anchors[target] ?: 0f)
-                    .coerceAtMost(constraints.maxWidth - w)
-                    .coerceAtLeast(0f)
+                val x = (anchors[target] ?: 0f).coerceAtMost(constraints.maxWidth - w).coerceAtLeast(0f)
                 MenuBox(
                     menuWidth,
                     Modifier
                         .align(Alignment.BottomStart)
                         .offset { IntOffset(x.roundToInt(), 0) }
                 ) {
-                    TaskMenu(target, byPkg[target], settings, foreground, controller, close)
+                    TaskMenu(target, byPkg[target], settings, desktop.any { it.pkg == target }, foreground, controller, close)
                 }
             }
         }
@@ -795,6 +1160,7 @@ private fun TaskMenu(
     pkg: String,
     app: AppEntry?,
     settings: PanelSettings,
+    onDesktop: Boolean,
     foreground: String?,
     controller: PanelController,
     close: () -> Unit,
@@ -809,12 +1175,25 @@ private fun TaskMenu(
         close()
         controller.taskClicked(pkg)
     }
+    MenuItem("Open in a Window", icon = Icons.Filled.PictureInPicture) {
+        close()
+        controller.launch(pkg, windowed = true)
+    }
+    MenuItem("Open Fullscreen", icon = Icons.Filled.Fullscreen) {
+        close()
+        controller.launch(pkg, windowed = false)
+    }
+    MenuSeparator()
     MenuItem(
         if (pkg in settings.pinned) "Remove Launcher from Panel" else "Add Launcher to Panel",
         icon = Icons.Filled.PushPin
     ) {
         close()
         Prefs.togglePinned(pkg)
+    }
+    MenuItem(if (onDesktop) "Remove from Desktop" else "Add to Desktop", icon = Icons.Filled.DesktopWindows) {
+        close()
+        if (onDesktop) DesktopStore.removeApp(pkg) else DesktopStore.addApp(pkg, settings.gridColumns, settings.gridRows)
     }
     MenuItem(
         if (hidden) "Show Panels in This App" else "Hide Panels in This App",
@@ -834,6 +1213,77 @@ private fun TaskMenu(
     }
 }
 
+private enum class NavKey { BACK, HOME, RECENTS }
+
+@Composable
+private fun NavButton(key: NavKey, controller: PanelController) {
+    val c = LocalPanelColors.current
+    val h = LocalPanelHeights.current
+    val description = when (key) {
+        NavKey.BACK -> "Back"
+        NavKey.HOME -> "Home"
+        NavKey.RECENTS -> "Recent apps"
+    }
+    Box(
+        Modifier
+            .fillMaxHeight()
+            .width((h.bottom.value * 1.05f).coerceIn(38f, 54f).dp)
+            .semantics { contentDescription = description }
+            .clickable {
+                when (key) {
+                    NavKey.BACK -> controller.back()
+                    NavKey.HOME -> controller.home()
+                    NavKey.RECENTS -> controller.recents()
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val glyph = (h.bottom.value * 0.36f).coerceIn(14f, 20f).dp
+        Canvas(Modifier.size(glyph)) {
+            val stroke = Stroke(width = size.width * 0.12f, cap = StrokeCap.Round)
+            when (key) {
+                NavKey.BACK -> {
+                    val p = Path().apply {
+                        moveTo(size.width * 0.85f, size.height * 0.1f)
+                        lineTo(size.width * 0.15f, size.height * 0.5f)
+                        lineTo(size.width * 0.85f, size.height * 0.9f)
+                        close()
+                    }
+                    drawPath(p, c.text, style = stroke)
+                }
+                NavKey.HOME -> drawCircle(c.text, radius = size.width * 0.42f, style = stroke)
+                NavKey.RECENTS -> drawRoundRect(
+                    c.text,
+                    topLeft = Offset(size.width * 0.12f, size.height * 0.12f),
+                    size = Size(size.width * 0.76f, size.height * 0.76f),
+                    cornerRadius = CornerRadius(size.width * 0.1f),
+                    style = stroke,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScrollArrow(left: Boolean, onClick: () -> Unit) {
+    val c = LocalPanelColors.current
+    Box(
+        Modifier
+            .fillMaxHeight()
+            .padding(vertical = 5.dp)
+            .width(22.dp)
+            .gnomeButton(c, pressed = false)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (left) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            if (left) "Scroll left" else "Scroll right",
+            Modifier.size(18.dp), tint = c.text
+        )
+    }
+}
+
 @Composable
 private fun BottomBar(
     settings: PanelSettings,
@@ -846,10 +1296,11 @@ private fun BottomBar(
     onAnchor: (String, Float) -> Unit,
 ) {
     val c = LocalPanelColors.current
+    val h = LocalPanelHeights.current
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val visible = running.filter { byPkg.containsKey(it) }
 
-    // Keep the active app's button in view.
     LaunchedEffect(foreground, visible.size) {
         val i = visible.indexOf(foreground)
         if (i >= 0) listState.animateScrollToItem(i)
@@ -858,15 +1309,26 @@ private fun BottomBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .height(PanelHeight)
+            .height(h.bottom)
             .panelSurface(c, top = false),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PanelIconButton(Icons.Filled.DesktopWindows, "Show desktop") { controller.showDesktop() }
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .width((h.bottom.value * 0.95f).coerceIn(34f, 48f).dp)
+                .clickable { controller.showDesktop() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painterResource(R.drawable.ic_tango_computer), "Show desktop",
+                Modifier.size((h.bottom.value * 0.55f).coerceIn(20f, 28f).dp)
+            )
+        }
         PanelDivider()
         if (visible.isEmpty()) {
             Text(
-                if (serviceOn) "No open apps" else "Turn on taskbar tracking in Panel Preferences",
+                if (serviceOn) "No open windows" else "Turn on taskbar tracking in Panel2 Preferences",
                 Modifier
                     .weight(1f)
                     .padding(horizontal = 8.dp),
@@ -876,6 +1338,11 @@ private fun BottomBar(
                 overflow = TextOverflow.Ellipsis,
             )
         } else {
+            if (listState.canScrollBackward) {
+                ScrollArrow(left = true) {
+                    scope.launch { listState.animateScrollBy(-listState.layoutInfo.viewportSize.width * 0.8f) }
+                }
+            }
             LazyRow(
                 Modifier
                     .weight(1f)
@@ -883,12 +1350,11 @@ private fun BottomBar(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                contentPadding = PaddingValues(horizontal = 4.dp),
+                contentPadding = PaddingValues(horizontal = 3.dp),
             ) {
                 items(visible, key = { it }) { pkg ->
-                    val app = byPkg.getValue(pkg)
                     TaskButton(
-                        app = app,
+                        app = byPkg.getValue(pkg),
                         active = pkg == foreground,
                         showLabel = settings.taskbarLabels,
                         onClick = { controller.taskClicked(pkg) },
@@ -897,9 +1363,16 @@ private fun BottomBar(
                     )
                 }
             }
+            if (listState.canScrollForward) {
+                ScrollArrow(left = false) {
+                    scope.launch { listState.animateScrollBy(listState.layoutInfo.viewportSize.width * 0.8f) }
+                }
+            }
         }
         PanelDivider()
-        PanelIconButton(Icons.Filled.Apps, "All applications") { controller.openDrawer() }
+        NavButton(NavKey.BACK, controller)
+        NavButton(NavKey.HOME, controller)
+        NavButton(NavKey.RECENTS, controller)
     }
 }
 
@@ -913,30 +1386,29 @@ private fun TaskButton(
     onAnchor: (Float) -> Unit,
 ) {
     val c = LocalPanelColors.current
-    val shape = RoundedCornerShape(3.dp)
+    val h = LocalPanelHeights.current
+    val buttonHeight = (h.bottom - 8.dp).coerceAtLeast(26.dp)
     Row(
         Modifier
-            .height(PanelHeight - 6.dp)
-            .then(if (showLabel) Modifier.widthIn(min = 44.dp, max = 160.dp) else Modifier.width(42.dp))
+            .height(buttonHeight)
+            .then(if (showLabel) Modifier.widthIn(min = 44.dp, max = 170.dp) else Modifier.width(buttonHeight + 6.dp))
             .onGloballyPositioned { onAnchor(it.positionInRoot().x) }
-            .clip(shape)
-            .background(if (active) c.buttonActive else c.button)
-            .border(1.dp, c.buttonBorder, shape)
+            .gnomeButton(c, pressed = active)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (showLabel) Arrangement.Start else Arrangement.Center,
     ) {
-        Image(app.icon, app.label, Modifier.size(20.dp))
+        Image(app.icon, app.label, Modifier.size((buttonHeight.value * 0.62f).coerceIn(18f, 26f).dp))
         if (showLabel) {
             Spacer(Modifier.width(6.dp))
             Text(
                 app.label,
                 color = c.text,
-                fontSize = 12.sp,
+                fontSize = panelFontSize(h.bottom * 0.75f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
             )
         }
     }

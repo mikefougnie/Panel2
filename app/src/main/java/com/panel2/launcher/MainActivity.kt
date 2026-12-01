@@ -1,51 +1,24 @@
-@file:OptIn(ExperimentalFoundationApi::class)
-
 package com.panel2.launcher
 
+import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,54 +27,194 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
-/** The home screen: wallpaper, desktop icons, and the panels (when the overlay isn't running). */
+/** The home screen: wallpaper, desktop grid, and the panels (when the overlay isn't running). */
 class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_DRAWER = "open_drawer"
+        const val EXTRA_WIDGETS = "open_widgets"
+        private const val REQUEST_CONFIGURE = 4101
     }
 
     private var drawerOpen by mutableStateOf(false)
+    private var pickApp by mutableStateOf(false)
+    private var widgetPickerOpen by mutableStateOf(false)
+    private var target: Pair<Int, Int>? = null
     private var resumeTick by mutableIntStateOf(0)
+
+    private class PendingWidget(val id: Int, val info: AppWidgetProviderInfo, val near: Pair<Int, Int>?)
+    private var pending: PendingWidget? = null
+
+    private val bindLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val p = pending ?: return@registerForActivityResult
+        if (result.resultCode == Activity.RESULT_OK) configureOrPlace(p) else cancelPending()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        drawerOpen = intent?.getBooleanExtra(EXTRA_DRAWER, false) == true
+        handleIntent(intent)
         val controller = PanelController(this)
         setContent {
             val settings by Prefs.state.collectAsState()
-            Panel2Theme(settings) {
-                LauncherScreen(settings, controller, drawerOpen, resumeTick) { drawerOpen = it }
+            val config = LocalConfiguration.current
+            val heights = remember(settings, config.orientation, config.screenWidthDp) {
+                computePanelHeights(this, settings)
             }
+            Panel2Theme(settings) {
+                CompositionLocalProvider(LocalPanelHeights provides heights) {
+                    LauncherScreen(
+                        settings = settings,
+                        controller = controller,
+                        resumeTick = resumeTick,
+                        drawerOpen = drawerOpen,
+                        pickApp = pickApp,
+                        widgetPickerOpen = widgetPickerOpen,
+                        target = target,
+                        onCloseDrawer = {
+                            drawerOpen = false
+                            pickApp = false
+                        },
+                        onCloseWidgets = { widgetPickerOpen = false },
+                        onPickApp = { cell ->
+                            target = cell
+                            pickApp = true
+                            drawerOpen = true
+                        },
+                        onPickWidget = { cell ->
+                            target = cell
+                            widgetPickerOpen = true
+                        },
+                        onWidgetChosen = { info ->
+                            widgetPickerOpen = false
+                            addWidget(info, target)
+                        },
+                    )
+                }
+            }
+        }
+        lifecycleScope.launch {
+            combine(Prefs.state, PanelState.serviceConnected) { s, on -> s to on }
+                .collect { applyBarVisibility() }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Pressing Home while already home closes the app drawer.
-        drawerOpen = intent.getBooleanExtra(EXTRA_DRAWER, false)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        // Pressing Home while already home closes any open drawer.
+        drawerOpen = intent?.getBooleanExtra(EXTRA_DRAWER, false) == true
+        pickApp = false
+        widgetPickerOpen = intent?.getBooleanExtra(EXTRA_WIDGETS, false) == true
+        if (widgetPickerOpen) target = null
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { Widgets.host(this).startListening() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        runCatching { Widgets.host(this).stopListening() }
     }
 
     override fun onResume() {
         super.onResume()
         resumeTick++
+        applyBarVisibility()
         if (PanelState.service == null && UsageAccess.granted(this)) {
             PanelState.running.value = UsageAccess.recentApps(this, Prefs.state.value.maxTasks)
         }
+    }
+
+    /** With no overlay running, the home screen hides Android's bars and shows its own panels. */
+    private fun applyBarVisibility() {
+        val s = Prefs.state.value
+        val ownPanels = !(PanelState.service != null && s.overlayEnabled)
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        if (ownPanels && s.coverSystemBars) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    // ----- adding widgets -----
+
+    private fun addWidget(info: AppWidgetProviderInfo, near: Pair<Int, Int>?) {
+        val host = Widgets.host(this)
+        val id = host.allocateAppWidgetId()
+        val p = PendingWidget(id, info, near)
+        pending = p
+        val manager = AppWidgetManager.getInstance(this)
+        val bound = runCatching {
+            if (Build.VERSION.SDK_INT >= 21) manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)
+            else manager.bindAppWidgetIdIfAllowed(id, info.provider)
+        }.getOrDefault(false)
+        if (bound) {
+            configureOrPlace(p)
+        } else {
+            val ask = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
+            try {
+                bindLauncher.launch(ask)
+            } catch (e: Exception) {
+                cancelPending()
+            }
+        }
+    }
+
+    private fun configureOrPlace(p: PendingWidget) {
+        if (p.info.configure != null) {
+            try {
+                Widgets.host(this).startAppWidgetConfigureActivityForResult(this, p.id, 0, REQUEST_CONFIGURE, null)
+                return
+            } catch (e: Exception) {
+                // Some widgets don't let launchers open their setup screen; place it anyway.
+            }
+        }
+        place(p)
+    }
+
+    @Deprecated("Needed for widget configuration results")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CONFIGURE) {
+            val p = pending ?: return
+            if (resultCode == Activity.RESULT_OK) place(p) else cancelPending()
+        }
+    }
+
+    private fun place(p: PendingWidget) {
+        val s = Prefs.state.value
+        val (w, h) = widgetSpan(p.info)
+        val ok = DesktopStore.addWidget(p.id, w, h, s.gridColumns, s.gridRows, p.near)
+        if (!ok) {
+            Toast.makeText(this, "There's no room on the desktop for that widget", Toast.LENGTH_LONG).show()
+            runCatching { Widgets.host(this).deleteAppWidgetId(p.id) }
+        }
+        pending = null
+    }
+
+    private fun cancelPending() {
+        pending?.let { runCatching { Widgets.host(this).deleteAppWidgetId(it.id) } }
+        pending = null
     }
 }
 
@@ -109,247 +222,58 @@ class MainActivity : ComponentActivity() {
 private fun LauncherScreen(
     settings: PanelSettings,
     controller: PanelController,
-    drawerOpen: Boolean,
     resumeTick: Int,
-    onDrawer: (Boolean) -> Unit,
+    drawerOpen: Boolean,
+    pickApp: Boolean,
+    widgetPickerOpen: Boolean,
+    target: Pair<Int, Int>?,
+    onCloseDrawer: () -> Unit,
+    onCloseWidgets: () -> Unit,
+    onPickApp: (Pair<Int, Int>?) -> Unit,
+    onPickWidget: (Pair<Int, Int>?) -> Unit,
+    onWidgetChosen: (AppWidgetProviderInfo) -> Unit,
 ) {
     val context = LocalContext.current
+    val heights = LocalPanelHeights.current
     val serviceOn by PanelState.serviceConnected.collectAsState()
-    val needsSetup = remember(resumeTick, serviceOn) {
-        !isDefaultLauncher(context) || !isServiceEnabled(context)
+    val trayOn by Tray.connected.collectAsState()
+    val needsSetup = remember(resumeTick, serviceOn, trayOn) {
+        !isDefaultLauncher(context) || !isServiceEnabled(context) || !Tray.isAccessGranted(context)
     }
-    // A launcher should never close on Back.
-    BackHandler { if (drawerOpen) onDrawer(false) }
+    BackHandler {
+        when {
+            widgetPickerOpen -> onCloseWidgets()
+            drawerOpen -> onCloseDrawer()
+        }
+    }
 
+    val edge = if (settings.coverSystemBars) Modifier else Modifier.systemBarsPadding()
     Box(Modifier.fillMaxSize()) {
         WallpaperBackground(settings)
 
         Column(
             Modifier
                 .fillMaxSize()
-                .systemBarsPadding()
+                .then(edge)
+                .padding(top = heights.top, bottom = heights.bottom)
         ) {
-            Spacer(Modifier.height(PanelHeight))
-            Desktop(settings, controller, needsSetup, Modifier.weight(1f))
-            Spacer(Modifier.height(PanelHeight))
+            DesktopGrid(settings, controller, needsSetup, onPickApp, onPickWidget, Modifier.fillMaxSize())
         }
 
-        // When the accessibility overlay is running it draws the panels everywhere,
-        // including here, so the home screen doesn't draw its own copy.
+        // When the overlay is running it draws the panels everywhere, including here.
         val ownPanels = !(serviceOn && settings.overlayEnabled)
         if (ownPanels) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .systemBarsPadding()
+                    .then(edge)
             ) {
                 BottomPanelHost(controller, {}, Modifier.align(Alignment.BottomCenter))
                 TopPanelHost(controller, {}, Modifier.align(Alignment.TopCenter))
             }
         }
 
-        if (drawerOpen) AppDrawer(settings, controller) { onDrawer(false) }
+        if (drawerOpen) AppDrawer(settings, controller, target, pickApp, onCloseDrawer)
+        if (widgetPickerOpen) WidgetPicker(onWidgetChosen, onCloseWidgets)
     }
-}
-
-@Composable
-private fun Desktop(
-    settings: PanelSettings,
-    controller: PanelController,
-    needsSetup: Boolean,
-    modifier: Modifier,
-) {
-    val context = LocalContext.current
-    val apps by AppRepository.apps.collectAsState()
-    val byPkg = remember(apps) { apps.associateBy { it.pkg } }
-    var menuFor by remember { mutableStateOf<AppEntry?>(null) }
-    val desktopApps = remember(byPkg, settings.desktop) { settings.desktop.mapNotNull { byPkg[it] } }
-
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(8.dp)
-    ) {
-        if (needsSetup) SetupCard { controller.openSettings() }
-        LazyVerticalGrid(columns = GridCells.Adaptive(84.dp), modifier = Modifier.fillMaxSize()) {
-            item(key = "home") {
-                DesktopIcon("Home Folder", icon = Icons.Filled.Folder) {
-                    controller.start(*SystemActions.files(context))
-                }
-            }
-            item(key = "computer") {
-                DesktopIcon("Computer", icon = Icons.Filled.Computer) {
-                    controller.settings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
-                }
-            }
-            items(desktopApps, key = { it.pkg }) { app ->
-                DesktopIcon(app.label, image = app.icon, onLongClick = { menuFor = app }) {
-                    controller.launch(app.pkg)
-                }
-            }
-        }
-    }
-
-    menuFor?.let { app -> AppOptionsDialog(app, settings, controller) { menuFor = null } }
-}
-
-@Composable
-private fun SetupCard(onClick: () -> Unit) {
-    val c = LocalPanelColors.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(c.menu.copy(alpha = 0.94f))
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Filled.Info, null, tint = c.highlight)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Finish setting up Panel2", color = c.menuText, fontWeight = FontWeight.Bold)
-            Text(
-                "Make it your home screen and turn on taskbar tracking.",
-                color = c.dimText, fontSize = 12.sp
-            )
-        }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.menuText)
-    }
-}
-
-@Composable
-fun DesktopIcon(
-    label: String,
-    icon: ImageVector? = null,
-    image: ImageBitmap? = null,
-    textColor: Color = Color.White,
-    shadow: Boolean = true,
-    onLongClick: (() -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    Column(
-        Modifier
-            .padding(4.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (image != null) {
-            Image(image, null, Modifier.size(48.dp))
-        } else if (icon != null) {
-            Icon(icon, null, Modifier.size(48.dp), tint = Color(0xFFE6E6E3))
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            label,
-            color = textColor,
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            style = if (shadow) {
-                TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(1f, 1f), 4f))
-            } else {
-                TextStyle.Default
-            },
-        )
-    }
-}
-
-@Composable
-private fun AppDrawer(settings: PanelSettings, controller: PanelController, onClose: () -> Unit) {
-    val apps by AppRepository.apps.collectAsState()
-    var query by remember { mutableStateOf("") }
-    var menuFor by remember { mutableStateOf<AppEntry?>(null) }
-    val filtered = remember(apps, query) {
-        if (query.isBlank()) apps else apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
-    }
-
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)) {
-        Column(
-            Modifier
-                .systemBarsPadding()
-                .imePadding()
-                .padding(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Search applications") },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    singleLine = true,
-                )
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close") }
-            }
-            Text(
-                "Long-press an app to add it to the desktop or panel.",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            LazyVerticalGrid(columns = GridCells.Adaptive(80.dp), modifier = Modifier.fillMaxSize()) {
-                items(filtered, key = { it.pkg }) { app ->
-                    DesktopIcon(
-                        app.label,
-                        image = app.icon,
-                        textColor = MaterialTheme.colorScheme.onSurface,
-                        shadow = false,
-                        onLongClick = { menuFor = app },
-                    ) {
-                        controller.launch(app.pkg)
-                        onClose()
-                    }
-                }
-            }
-        }
-    }
-
-    menuFor?.let { app -> AppOptionsDialog(app, settings, controller) { menuFor = null } }
-}
-
-@Composable
-fun AppOptionsDialog(
-    app: AppEntry,
-    settings: PanelSettings,
-    controller: PanelController,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Image(app.icon, null, Modifier.size(40.dp)) },
-        title = { Text(app.label) },
-        text = {
-            Column {
-                DialogOption(if (app.pkg in settings.desktop) "Remove from desktop" else "Add to desktop") {
-                    Prefs.toggleDesktop(app.pkg)
-                    onDismiss()
-                }
-                DialogOption(if (app.pkg in settings.pinned) "Remove from top panel" else "Add to top panel") {
-                    Prefs.togglePinned(app.pkg)
-                    onDismiss()
-                }
-                DialogOption("App info") {
-                    controller.appInfo(app.pkg)
-                    onDismiss()
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-}
-
-@Composable
-private fun DialogOption(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        style = MaterialTheme.typography.bodyLarge,
-    )
 }

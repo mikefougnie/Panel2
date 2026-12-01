@@ -53,7 +53,8 @@ object AppRepository {
             (byPackage.isEmpty() && pkg != appContext.packageName &&
                 appContext.packageManager.getLaunchIntentForPackage(pkg) != null)
 
-    fun launch(context: Context, pkg: String) {
+    /** windowed: true = open in a window, false = fullscreen, null = use the Preferences default. */
+    fun launch(context: Context, pkg: String, windowed: Boolean? = null) {
         val entry = byPackage[pkg]
         val found: Intent? = if (entry != null) {
             Intent(Intent.ACTION_MAIN)
@@ -64,7 +65,9 @@ object AppRepository {
         }
         val intent = found ?: return
         // RESET_TASK_IF_NEEDED brings an already-running app back instead of restarting it.
-        SystemActions.start(context, intent.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+        intent.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        val mode = windowed ?: if (Prefs.state.value.windowedApps) true else null
+        Windowing.start(context, intent, mode)
     }
 
     private fun loadApps(): List<AppEntry> {

@@ -12,6 +12,8 @@ class Panel2App : Application() {
         super.onCreate()
         Prefs.init(this)
         AppRepository.init(this)
+        DesktopStore.init(this)
+        Prefs.seedLaunchers(SystemActions.defaultLaunchers(this))
 
         // Keep the app list fresh when apps are installed, updated or removed.
         val filter = IntentFilter().apply {
@@ -25,7 +27,10 @@ class Panel2App : Application() {
                 AppRepository.refresh()
                 val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                 if (intent.action == Intent.ACTION_PACKAGE_REMOVED && !replacing) {
-                    intent.data?.schemeSpecificPart?.let { PanelState.remove(it) }
+                    intent.data?.schemeSpecificPart?.let {
+                        PanelState.remove(it)
+                        DesktopStore.removeApp(it)
+                    }
                 }
             }
         }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)

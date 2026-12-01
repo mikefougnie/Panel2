@@ -18,22 +18,54 @@ enum class Accent(val label: String, val argb: Long) {
     GRAPHITE("Graphite", 0xFF555753),
 }
 
+/** GNOME 2 "Desktop Background" styles. */
+enum class WallpaperStyle(val label: String) {
+    ZOOM("Zoom"), FIT("Scale"), STRETCH("Stretch"), CENTER("Center"), TILE("Tile")
+}
+
+enum class Shading(val label: String) {
+    SOLID("Solid"), HORIZONTAL("Horizontal gradient"), VERTICAL("Vertical gradient")
+}
+
 data class PanelSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: Accent = Accent.BLUE,
     val panelOpacity: Float = 1f,
-    /** "system", "custom" or "builtin:N" */
+
+    /** "system", "builtin:N", "colors", "image:<file name>" or legacy "custom". */
     val wallpaper: String = "builtin:0",
     val customWallpaper: String? = null,
+    val wallpaperStyle: WallpaperStyle = WallpaperStyle.ZOOM,
+    val colorPrimary: Long = 0xFF3465A4,
+    val colorSecondary: Long = 0xFF204A87,
+    val shading: Shading = Shading.VERTICAL,
+
     val use24h: Boolean = false,
     val showSeconds: Boolean = false,
     val showDate: Boolean = false,
     val showBattery: Boolean = true,
+    val showNetwork: Boolean = true,
+    val showTray: Boolean = true,
     val taskbarLabels: Boolean = true,
     val overlayEnabled: Boolean = true,
+    val coverSystemBars: Boolean = true,
+    val matchBarHeights: Boolean = true,
+    val topHeight: Int = 30,
+    val bottomHeight: Int = 44,
+    val autoHideFullscreen: Boolean = true,
+    val hideInLandscape: Boolean = false,
     val maxTasks: Int = 15,
+
+    val windowedApps: Boolean = false,
+    val fileManager: String? = null,
+
+    val gridColumns: Int = 5,
+    val gridRows: Int = 6,
+    val showSpecialIcons: Boolean = true,
+    val iconLabels: Boolean = true,
+
     val pinned: List<String> = emptyList(),
-    val desktop: List<String> = emptyList(),
+    val desktop: List<String> = emptyList(), // legacy, migrated into DesktopStore
     val hiddenIn: Set<String> = emptySet(),
 )
 
@@ -42,8 +74,17 @@ object Keys {
     const val SHOW_SECONDS = "showSeconds"
     const val SHOW_DATE = "showDate"
     const val SHOW_BATTERY = "showBattery"
+    const val SHOW_NETWORK = "showNetwork"
+    const val SHOW_TRAY = "showTray"
     const val TASKBAR_LABELS = "taskbarLabels"
     const val OVERLAY = "overlayEnabled"
+    const val COVER_BARS = "coverSystemBars"
+    const val MATCH_HEIGHTS = "matchBarHeights"
+    const val AUTO_HIDE = "autoHideFullscreen"
+    const val HIDE_LANDSCAPE = "hideInLandscape"
+    const val WINDOWED = "windowedApps"
+    const val SPECIAL_ICONS = "showSpecialIcons"
+    const val ICON_LABELS = "iconLabels"
 }
 
 /** Settings shared by the home screen, the settings screen and the overlay service. */
@@ -65,25 +106,49 @@ object Prefs {
     private fun list(key: String): List<String> =
         (sp.getString(key, "") ?: "").split(',').filter { it.isNotBlank() }
 
-    private fun load() = PanelSettings(
-        themeMode = ThemeMode.entries.firstOrNull { it.name == sp.getString("theme", null) }
-            ?: ThemeMode.SYSTEM,
-        accent = Accent.entries.firstOrNull { it.name == sp.getString("accent", null) }
-            ?: Accent.BLUE,
-        panelOpacity = sp.getFloat("opacity", 1f),
-        wallpaper = sp.getString("wallpaper", null) ?: "builtin:0",
-        customWallpaper = sp.getString("customWallpaper", null),
-        use24h = sp.getBoolean(Keys.USE_24H, false),
-        showSeconds = sp.getBoolean(Keys.SHOW_SECONDS, false),
-        showDate = sp.getBoolean(Keys.SHOW_DATE, false),
-        showBattery = sp.getBoolean(Keys.SHOW_BATTERY, true),
-        taskbarLabels = sp.getBoolean(Keys.TASKBAR_LABELS, true),
-        overlayEnabled = sp.getBoolean(Keys.OVERLAY, true),
-        maxTasks = sp.getInt("maxTasks", 15),
-        pinned = list("pinned"),
-        desktop = list("desktop"),
-        hiddenIn = list("hiddenIn").toSet(),
-    )
+    private inline fun <reified T : Enum<T>> enumPref(key: String, default: T): T {
+        val name = sp.getString(key, null) ?: return default
+        return enumValues<T>().firstOrNull { it.name == name } ?: default
+    }
+
+    private fun load(): PanelSettings {
+        val d = PanelSettings()
+        return PanelSettings(
+            themeMode = enumPref("theme", d.themeMode),
+            accent = enumPref("accent", d.accent),
+            panelOpacity = sp.getFloat("opacity", d.panelOpacity),
+            wallpaper = sp.getString("wallpaper", null) ?: d.wallpaper,
+            customWallpaper = sp.getString("customWallpaper", null),
+            wallpaperStyle = enumPref("wallpaperStyle", d.wallpaperStyle),
+            colorPrimary = sp.getLong("colorPrimary", d.colorPrimary),
+            colorSecondary = sp.getLong("colorSecondary", d.colorSecondary),
+            shading = enumPref("shading", d.shading),
+            use24h = sp.getBoolean(Keys.USE_24H, d.use24h),
+            showSeconds = sp.getBoolean(Keys.SHOW_SECONDS, d.showSeconds),
+            showDate = sp.getBoolean(Keys.SHOW_DATE, d.showDate),
+            showBattery = sp.getBoolean(Keys.SHOW_BATTERY, d.showBattery),
+            showNetwork = sp.getBoolean(Keys.SHOW_NETWORK, d.showNetwork),
+            showTray = sp.getBoolean(Keys.SHOW_TRAY, d.showTray),
+            taskbarLabels = sp.getBoolean(Keys.TASKBAR_LABELS, d.taskbarLabels),
+            overlayEnabled = sp.getBoolean(Keys.OVERLAY, d.overlayEnabled),
+            coverSystemBars = sp.getBoolean(Keys.COVER_BARS, d.coverSystemBars),
+            matchBarHeights = sp.getBoolean(Keys.MATCH_HEIGHTS, d.matchBarHeights),
+            topHeight = sp.getInt("topHeight", d.topHeight),
+            bottomHeight = sp.getInt("bottomHeight", d.bottomHeight),
+            autoHideFullscreen = sp.getBoolean(Keys.AUTO_HIDE, d.autoHideFullscreen),
+            hideInLandscape = sp.getBoolean(Keys.HIDE_LANDSCAPE, d.hideInLandscape),
+            maxTasks = sp.getInt("maxTasks", d.maxTasks),
+            windowedApps = sp.getBoolean(Keys.WINDOWED, d.windowedApps),
+            fileManager = sp.getString("fileManager", null),
+            gridColumns = sp.getInt("gridColumns", d.gridColumns),
+            gridRows = sp.getInt("gridRows", d.gridRows),
+            showSpecialIcons = sp.getBoolean(Keys.SPECIAL_ICONS, d.showSpecialIcons),
+            iconLabels = sp.getBoolean(Keys.ICON_LABELS, d.iconLabels),
+            pinned = list("pinned"),
+            desktop = list("desktop"),
+            hiddenIn = list("hiddenIn").toSet(),
+        )
+    }
 
     private fun edit(block: SharedPreferences.Editor.() -> Unit) {
         val editor = sp.edit()
@@ -96,6 +161,16 @@ object Prefs {
     fun setOpacity(value: Float) = edit { putFloat("opacity", value) }
     fun setMaxTasks(value: Int) = edit { putInt("maxTasks", value) }
     fun setFlag(key: String, value: Boolean) = edit { putBoolean(key, value) }
+    fun setInt(key: String, value: Int) = edit { putInt(key, value) }
+    fun setWallpaperStyle(style: WallpaperStyle) = edit { putString("wallpaperStyle", style.name) }
+    fun setShading(shading: Shading) = edit { putString("shading", shading.name) }
+    fun setColors(primary: Long, secondary: Long) = edit {
+        putLong("colorPrimary", primary)
+        putLong("colorSecondary", secondary)
+    }
+    fun setFileManager(pkg: String?) = edit {
+        if (pkg == null) remove("fileManager") else putString("fileManager", pkg)
+    }
 
     fun setWallpaper(key: String, customUri: String? = null) = edit {
         putString("wallpaper", key)
@@ -109,6 +184,16 @@ object Prefs {
     }
 
     fun togglePinned(pkg: String) = toggle("pinned", pkg)
-    fun toggleDesktop(pkg: String) = toggle("desktop", pkg)
     fun toggleHidden(pkg: String) = toggle("hiddenIn", pkg)
+    fun clearLegacyDesktop() = edit { remove("desktop") }
+
+    /** First run only: fill the top panel with phone, messages, contacts, browser and camera. */
+    fun seedLaunchers(pkgs: List<String>) {
+        if (sp.getBoolean("seededLaunchers", false)) return
+        val merged = (list("pinned") + pkgs).distinct()
+        edit {
+            putString("pinned", merged.joinToString(","))
+            putBoolean("seededLaunchers", true)
+        }
+    }
 }

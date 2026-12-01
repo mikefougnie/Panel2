@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
@@ -15,15 +16,18 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Tracks which app is on screen (to build the window list) and draws the two panels over
- * other apps. Nothing on screen is read beyond app package names and window types.
+ * Tracks which app is on screen (to build the window list), runs Back/Home/Recents, and draws
+ * the two panels over everything. Nothing on screen is read beyond package names and window types.
  */
 class PanelService : AccessibilityService() {
     private val scope = MainScope()
     private var top: PanelOverlay? = null
     private var bottom: PanelOverlay? = null
+    private var probe: InsetsProbe? = null
     private var homePackages: Set<String> = emptySet()
-    private var imeVisible = false
+    private var imeFromWindows = false
+    private var imeFromInsets = false
+    private var barsHidden = false
     private var shadeOpen = false
     private var locked = false
     private var registered = false
@@ -47,6 +51,11 @@ class PanelService : AccessibilityService() {
 
         top = PanelOverlay(this, isTop = true)
         bottom = PanelOverlay(this, isTop = false)
+        probe = InsetsProbe(this) { barsVisible, ime ->
+            barsHidden = !barsVisible
+            imeFromInsets = ime
+            updateVisibility()
+        }.also { it.attach() }
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -57,7 +66,20 @@ class PanelService : AccessibilityService() {
         registered = true
 
         locked = keyguard?.isKeyguardLocked == true
-        scope.launch { Prefs.state.collect { updateVisibility() } }
+        scope.launch {
+            Prefs.state.collect {
+                top?.refresh()
+                bottom?.refresh()
+                updateVisibility()
+            }
+        }
+        updateVisibility()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        top?.refresh()
+        bottom?.refresh()
         updateVisibility()
     }
 
@@ -80,7 +102,6 @@ class PanelService : AccessibilityService() {
     private fun onWindowState(pkg: String, className: String?) {
         when {
             pkg == packageName -> {
-                // Ignore our own overlay windows; only react to our activities.
                 when (className) {
                     MainActivity::class.java.name -> setForeground(null)
                     SettingsActivity::class.java.name -> setForeground(packageName)
@@ -91,7 +112,6 @@ class PanelService : AccessibilityService() {
                 setForeground(pkg)
                 PanelState.noteOpened(pkg, Prefs.state.value.maxTasks)
             }
-            // Anything else (system UI, keyboards, permission dialogs) leaves state alone.
         }
     }
 
@@ -102,7 +122,7 @@ class PanelService : AccessibilityService() {
         }
     }
 
-    /** Hide the bottom panel when the keyboard is up, and both when the shade is pulled down. */
+    /** Keyboard showing, or notification shade pulled down? */
     private fun checkWindows() {
         val list = try { windows } catch (e: Exception) { emptyList<AccessibilityWindowInfo>() }
         val screenHeight = resources.displayMetrics.heightPixels
@@ -116,20 +136,29 @@ class PanelService : AccessibilityService() {
                 bounds.height() > screenHeight / 2
             }
         }
-        if (ime != imeVisible || shade != shadeOpen) {
-            imeVisible = ime
+        if (ime != imeFromWindows || shade != shadeOpen) {
+            imeFromWindows = ime
             shadeOpen = shade
             updateVisibility()
         }
     }
 
     private fun updateVisibility() {
-        val settings = Prefs.state.value
+        val s = Prefs.state.value
         val fg = PanelState.foreground.value
-        val show = settings.overlayEnabled && !locked && !shadeOpen &&
-            (fg == null || fg !in settings.hiddenIn)
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val fullscreenApp = s.autoHideFullscreen && fg != null && barsHidden
+        val show = s.overlayEnabled && !locked && !shadeOpen && !fullscreenApp &&
+            !(landscape && s.hideInLandscape) &&
+            (fg == null || fg !in s.hiddenIn)
+
+        // The keyboard sits above the navigation bar, so the bottom panel only needs to get out
+        // of the way when it is taller than the bar it covers.
+        val h = computePanelHeights(this, s)
+        val bottomOverlapsKeyboard = !s.coverSystemBars || h.bottom.value > h.navBar.value + 4f
+        val ime = imeFromWindows || imeFromInsets
         top?.setShown(show)
-        bottom?.setShown(show && !imeVisible)
+        bottom?.setShown(show && !(ime && bottomOverlapsKeyboard))
     }
 
     override fun onInterrupt() {}
@@ -152,8 +181,10 @@ class PanelService : AccessibilityService() {
         }
         top?.destroy()
         bottom?.destroy()
+        probe?.detach()
         top = null
         bottom = null
+        probe = null
         if (PanelState.service === this) PanelState.service = null
         PanelState.serviceConnected.value = false
         PanelState.foreground.value = null

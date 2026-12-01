@@ -16,16 +16,37 @@ class PanelController(private val context: Context) {
 
     fun start(vararg intents: Intent) = SystemActions.start(context, *intents)
 
-    fun launch(pkg: String) = AppRepository.launch(context, pkg)
+    fun launch(pkg: String, windowed: Boolean? = null) = AppRepository.launch(context, pkg, windowed)
 
     /** GNOME 2 behaviour: clicking the active window's button minimises it. */
     fun taskClicked(pkg: String) {
         if (hasService && PanelState.foreground.value == pkg) showDesktop() else launch(pkg)
     }
 
-    fun showDesktop() {
+    fun showDesktop() = home()
+
+    fun home() {
         val done = PanelState.service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) == true
         if (!done) start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+    }
+
+    fun back() {
+        if (PanelState.service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) != true) {
+            needsService()
+        }
+    }
+
+    fun recents() {
+        if (PanelState.service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS) != true) {
+            needsService()
+        }
+    }
+
+    private fun needsService() {
+        android.widget.Toast.makeText(
+            context, "Turn on taskbar tracking in Panel2 Preferences for this button",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
     }
 
     /** Runs after a short delay so the menu has closed first (matters for screenshots). */
@@ -35,6 +56,10 @@ class PanelController(private val context: Context) {
 
     fun openDrawer() = start(
         Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_DRAWER, true)
+    )
+
+    fun openWidgetPicker() = start(
+        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_WIDGETS, true)
     )
 
     fun openSettings() = start(Intent(context, SettingsActivity::class.java))
