@@ -796,30 +796,31 @@ private fun TopBar(
             }
     ) {
         val compact = maxWidth < 480.dp
-        // Clock and status icons are measured first so they always fit; the menus come next;
-        // the notification icons get whatever room is left (showing "+N" for the rest).
+        // Clock and status icons are measured first so they always fit. Menus go left of any
+        // camera notch (moving to just right of it if there isn't room); notification icons get
+        // whatever space is left.
+        val notchStart = h.notchStartPx
+        val notchEnd = h.notchEndPx
         androidx.compose.ui.layout.Layout(
             modifier = Modifier.fillMaxSize(),
             content = {
-                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    PanelMenuButton(
-                        "Applications", open == TopMenu.APPS, h.top,
-                        onClick = { onToggle(TopMenu.APPS) }, onAnchor = { onAnchor(TopMenu.APPS, it) },
-                    )
-                    PanelMenuButton(
-                        "Places", open == TopMenu.PLACES, h.top,
-                        onClick = { onToggle(TopMenu.PLACES) }, onAnchor = { onAnchor(TopMenu.PLACES, it) },
-                    )
-                    PanelMenuButton(
-                        "System", open == TopMenu.SYSTEM, h.top,
-                        onClick = { onToggle(TopMenu.SYSTEM) }, onAnchor = { onAnchor(TopMenu.SYSTEM, it) },
-                    )
-                }
+                PanelMenuButton(
+                    "Applications", open == TopMenu.APPS, h.top,
+                    onClick = { onToggle(TopMenu.APPS) }, onAnchor = { onAnchor(TopMenu.APPS, it) },
+                )
+                PanelMenuButton(
+                    "Places", open == TopMenu.PLACES, h.top,
+                    onClick = { onToggle(TopMenu.PLACES) }, onAnchor = { onAnchor(TopMenu.PLACES, it) },
+                )
+                PanelMenuButton(
+                    "System", open == TopMenu.SYSTEM, h.top,
+                    onClick = { onToggle(TopMenu.SYSTEM) }, onAnchor = { onAnchor(TopMenu.SYSTEM, it) },
+                )
                 BoxWithConstraints(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
                     if (settings.showTray) {
                         val room = ((maxWidth - 30.dp) / 19.dp).toInt().coerceIn(0, 8)
-                        if (room > 0 || maxWidth > 24.dp) {
-                            TrayIcons(room.coerceAtLeast(0), open == TopMenu.TRAY, { onToggle(TopMenu.TRAY) }, { onAnchor(TopMenu.TRAY, it) })
+                        if (maxWidth > 24.dp) {
+                            TrayIcons(room, open == TopMenu.TRAY, { onToggle(TopMenu.TRAY) }, { onAnchor(TopMenu.TRAY, it) })
                         }
                     }
                 }
@@ -833,18 +834,35 @@ private fun TopBar(
                 }
             },
         ) { measurables, constraints ->
-            val loose = constraints.copy(minWidth = 0)
-            val right = measurables[2].measure(loose)
-            val menus = measurables[0].measure(
-                loose.copy(maxWidth = (constraints.maxWidth - right.width).coerceAtLeast(0))
-            )
-            val trayWidth = (constraints.maxWidth - right.width - menus.width).coerceAtLeast(0)
-            val tray = measurables[1].measure(loose.copy(minWidth = trayWidth, maxWidth = trayWidth))
+            val width = constraints.maxWidth
             val height = constraints.maxHeight
-            layout(constraints.maxWidth, height) {
-                menus.place(0, (height - menus.height) / 2)
-                tray.place(menus.width, (height - tray.height) / 2)
-                right.place(constraints.maxWidth - right.width, (height - right.height) / 2)
+            val loose = constraints.copy(minWidth = 0)
+            val hasNotch = notchStart in 1 until width && notchEnd > notchStart
+            val gapStart = if (hasNotch) notchStart else width
+            val gapEnd = if (hasNotch) notchEnd.coerceAtMost(width) else width
+
+            val right = measurables[4].measure(loose)
+            val rightX = width - right.width
+            val menus = (0..2).map { measurables[it].measure(loose) }
+            val menuX = IntArray(3)
+            var x = 0
+            var crossed = false
+            menus.forEachIndexed { i, m ->
+                if (hasNotch && !crossed && x + m.width > gapStart) {
+                    crossed = true
+                    x = gapEnd
+                }
+                menuX[i] = x
+                x += m.width
+            }
+            // Tray: right of the notch (or after the menus if they went there) up to the clock.
+            val trayStart = if (hasNotch && !crossed) maxOf(x, gapEnd) else x
+            val trayWidth = (rightX - trayStart).coerceAtLeast(0)
+            val tray = measurables[3].measure(loose.copy(minWidth = trayWidth, maxWidth = trayWidth))
+            layout(width, height) {
+                menus.forEachIndexed { i, m -> m.place(menuX[i], (height - m.height) / 2) }
+                tray.place(trayStart, (height - tray.height) / 2)
+                right.place(rightX, (height - right.height) / 2)
             }
         }
     }

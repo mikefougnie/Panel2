@@ -18,6 +18,9 @@ data class PanelHeights(
     val bottom: Dp,
     val statusBar: Dp,
     val navBar: Dp,
+    /** Left and right edges (screen pixels) of a camera notch along the top, or -1 for none. */
+    val notchStartPx: Int = -1,
+    val notchEndPx: Int = -1,
 )
 
 val LocalPanelHeights = staticCompositionLocalOf { PanelHeights(30.dp, 44.dp, 0.dp, 0.dp) }
@@ -46,6 +49,18 @@ object SystemBars {
     fun navBarPx(context: Context): Int {
         val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         return insetPx(context, false) ?: if (landscape) 0 else dimenPx(context, "navigation_bar_height")
+    }
+
+    /** The top camera cutout (real or the "tall cutout" developer option), in screen pixels. */
+    fun topCutout(context: Context): Rect? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return try {
+            val wm = context.getSystemService(WindowManager::class.java) ?: return null
+            val r = wm.currentWindowMetrics.windowInsets.displayCutout?.boundingRectTop ?: return null
+            if (r.isEmpty) null else Rect(r)
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun screenBounds(context: Context): Rect {
@@ -80,7 +95,8 @@ fun computePanelHeights(context: Context, s: PanelSettings): PanelHeights {
         match -> max(status, 24f)
         else -> s.topHeight.toFloat()
     }
-    return PanelHeights(top.dp, bottom.dp, status.dp, nav.dp)
+    val notch = if (s.coverSystemBars) SystemBars.topCutout(context) else null
+    return PanelHeights(top.dp, bottom.dp, status.dp, nav.dp, notch?.left ?: -1, notch?.right ?: -1)
 }
 
 /** The screen area between the two panels, in pixels. */
