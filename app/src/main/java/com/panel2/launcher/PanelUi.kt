@@ -153,6 +153,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -215,6 +216,9 @@ class MenuAction(
     val iconRes: Int? = null,
     val image: ImageBitmap? = null,
     val pinPkg: String? = null,
+    /** Set for apps: long-press opens the app's options inside the menu. */
+    val appPkg: String? = null,
+    val dimmed: Boolean = false,
     val onLongClick: (() -> Unit)? = null,
     val action: () -> Unit,
 ) : MenuNode()
@@ -224,6 +228,8 @@ class SubMenu(
     val icon: ImageVector? = null,
     val iconRes: Int? = null,
     val children: List<MenuNode>,
+    /** Shown only after holding the category for 2 seconds. */
+    val hiddenChildren: List<MenuNode> = emptyList(),
 ) : MenuNode()
 
 object MenuSep : MenuNode()
@@ -402,22 +408,55 @@ private fun PinToggle(pkg: String) {
 }
 
 @Composable
-private fun MenuNodeRow(node: MenuNode, highlighted: Boolean, onSub: (SubMenu) -> Unit, close: () -> Unit) {
+private fun MenuNodeRow(
+    node: MenuNode,
+    highlighted: Boolean,
+    onSub: (SubMenu, Boolean) -> Unit,
+    onAppOptions: (MenuAction) -> Unit,
+    close: () -> Unit,
+) {
     val c = LocalPanelColors.current
     when (node) {
         is MenuSep -> MenuSeparator()
-        is SubMenu -> MenuItem(
-            node.label,
-            icon = node.icon,
-            iconRes = node.iconRes,
-            highlighted = highlighted,
-            trailing = {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp),
-                    tint = if (highlighted) c.highlightText else c.menuText
-                )
-            },
-        ) { onSub(node) }
+        is SubMenu -> {
+            val fg = if (highlighted) c.highlightText else c.menuText
+            val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (highlighted) Modifier.gnomeHighlight(c) else Modifier)
+                    .pointerInput(node) {
+                        coroutineScope {
+                            detectTapGestures(
+                                onPress = {
+                                    // Hold for 2 seconds to reveal hidden apps in this category.
+                                    val reveal = launch {
+                                        delay(2_000)
+                                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        onSub(node, true)
+                                    }
+                                    val released = tryAwaitRelease()
+                                    if (reveal.isActive) {
+                                        reveal.cancel()
+                                        if (released) onSub(node, false)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                when {
+                    node.iconRes != null -> Image(painterResource(node.iconRes), null, Modifier.size(20.dp))
+                    node.icon != null -> Icon(node.icon, null, Modifier.size(20.dp), tint = if (highlighted) c.highlightText else c.iconTint)
+                    else -> Spacer(Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(node.label, color = fg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = fg)
+            }
+        }
         is MenuAction -> {
             val pkg = node.pinPkg
             val trailing: (@Composable () -> Unit)? = if (pkg != null) {
@@ -426,23 +465,120 @@ private fun MenuNodeRow(node: MenuNode, highlighted: Boolean, onSub: (SubMenu) -
                 null
             }
             val longClick = node.onLongClick
-            MenuItem(
-                node.label,
-                icon = node.icon,
-                iconRes = node.iconRes,
-                image = node.image,
-                trailing = trailing,
-                onLongClick = if (longClick != null) {
-                    {
-                        close()
-                        longClick()
-                    }
-                } else {
-                    null
-                },
-            ) {
+            Box(Modifier.then(if (node.dimmed) Modifier.background(c.menuBorder.copy(alpha = 0.12f)) else Modifier)) {
+                MenuItem(
+                    node.label,
+                    icon = node.icon,
+                    iconRes = node.iconRes,
+                    image = node.image,
+                    trailing = trailing,
+                    onLongClick = when {
+                        node.appPkg != null -> { { onAppOptions(node) } }
+                        longClick != null -> {
+                            {
+                                close()
+                                longClick()
+                            }
+                        }
+                        else -> null
+                    },
+                ) {
+                    close()
+                    node.action()
+                }
+            }
+        }
+    }
+}
+
+/** Options for an app, shown inside the Applications menu after a long-press. */
+@Composable
+private fun AppContextMenu(
+    pkg: String,
+    controller: PanelController,
+    onBack: () -> Unit,
+    close: () -> Unit,
+) {
+    val context = LocalContext.current
+    val s by Prefs.state.collectAsState()
+    val desktop by DesktopStore.items.collectAsState()
+    val app = AppRepository.get(pkg)
+    var mode by remember(pkg) { mutableStateOf(0) } // 0 options, 1 categories, 2 folders
+    val onDesktop = desktop.any { it.type == ItemType.APP && it.pkg == pkg }
+    val folders = desktop.filter { it.type == ItemType.FOLDER }
+
+    MenuItem("‹ Back", icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft) { if (mode == 0) onBack() else mode = 0 }
+    MenuHeader(app?.label ?: pkg)
+    MenuSeparator()
+    when (mode) {
+        0 -> {
+            MenuItem("Open", icon = Icons.Filled.Apps) {
                 close()
-                node.action()
+                controller.launch(pkg)
+            }
+            MenuItem("Open in a Window", icon = Icons.Filled.PictureInPicture) {
+                close()
+                controller.launch(pkg, windowed = true)
+            }
+            MenuSeparator()
+            MenuItem(if (onDesktop) "Remove from Desktop" else "Add to Desktop", icon = Icons.Filled.DesktopWindows) {
+                if (onDesktop) DesktopStore.removeApp(pkg)
+                else if (!DesktopStore.addApp(pkg, s.gridColumns, s.gridRows)) {
+                    Toast.makeText(context, "The desktop is full", Toast.LENGTH_SHORT).show()
+                }
+                close()
+            }
+            if (folders.isNotEmpty()) {
+                MenuItem("Add to Folder ›", iconRes = R.drawable.ic_tango_folder) { mode = 2 }
+            }
+            MenuItem("Move to Category ›", icon = Icons.Filled.Category) { mode = 1 }
+            MenuItem(if (pkg in s.pinned) "Unpin from Menu" else "Pin to Top of Menu", icon = Icons.Filled.PushPin) {
+                Prefs.togglePinned(pkg)
+                close()
+            }
+            MenuItem(
+                if (pkg in s.hiddenApps) "Unhide App" else "Hide App",
+                icon = if (pkg in s.hiddenApps) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+            ) {
+                val hiding = pkg !in s.hiddenApps
+                Prefs.toggleHiddenApp(pkg)
+                if (hiding) {
+                    Toast.makeText(context, "Hidden. Hold its category for 2 seconds to see it.", Toast.LENGTH_LONG).show()
+                }
+                close()
+            }
+            MenuItem("App Info", icon = Icons.Filled.Info) {
+                close()
+                controller.appInfo(pkg)
+            }
+        }
+        1 -> {
+            val current = app?.let { s.categoryOf(it) }
+            s.allCategories().forEach { cat ->
+                MenuItem(cat, icon = categoryIcon(cat), highlighted = cat == current) {
+                    Prefs.setCategory(pkg, cat)
+                    close()
+                }
+            }
+            MenuSeparator()
+            MenuItem("New Category…", icon = Icons.Filled.Category) {
+                close()
+                controller.openAppOptions(pkg)
+            }
+            if (s.categoryOverrides.containsKey(pkg)) {
+                MenuItem("Reset to Automatic", icon = Icons.Filled.Close) {
+                    Prefs.setCategory(pkg, null)
+                    close()
+                }
+            }
+        }
+        2 -> {
+            folders.forEach { f ->
+                MenuItem(f.name ?: "Folder", iconRes = R.drawable.ic_tango_folder) {
+                    DesktopStore.addToFolder(f.id, pkg)
+                    Toast.makeText(context, "Added to ${f.name ?: "folder"}", Toast.LENGTH_SHORT).show()
+                    close()
+                }
             }
         }
     }
@@ -456,19 +592,41 @@ fun CascadeMenu(
     modifier: Modifier = Modifier,
     width: Dp = 185.dp,
     subWidth: Dp = 215.dp,
+    controller: PanelController? = null,
 ) {
     var open by remember { mutableStateOf<SubMenu?>(null) }
+    var showHidden by remember { mutableStateOf(false) }
+    var optionsFor by remember { mutableStateOf<String?>(null) }
+    val onSub: (SubMenu, Boolean) -> Unit = { sub, reveal ->
+        optionsFor = null
+        if (reveal) {
+            open = sub
+            showHidden = true
+        } else {
+            open = if (open === sub && !showHidden) null else sub
+            showHidden = false
+        }
+    }
+    val onAppOptions: (MenuAction) -> Unit = { a -> optionsFor = a.appPkg }
     Row(modifier, verticalAlignment = Alignment.Top) {
         MenuBox(width) {
-            nodes.forEach { node ->
-                MenuNodeRow(node, node === open, { sub -> open = if (open === sub) null else sub }, close)
-            }
+            nodes.forEach { node -> MenuNodeRow(node, node === open, onSub, onAppOptions, close) }
         }
         val sub = open
-        if (sub != null) {
+        val optPkg = optionsFor
+        if (optPkg != null && controller != null) {
+            MenuBox(subWidth, Modifier.padding(start = 2.dp)) {
+                AppContextMenu(optPkg, controller, onBack = { optionsFor = null }, close = close)
+            }
+        } else if (sub != null) {
             MenuBox(subWidth, Modifier.padding(start = 2.dp), scroll = false) {
                 ScrollingMenuList {
-                    items(sub.children) { child -> MenuNodeRow(child, false, {}, close) }
+                    if (showHidden) {
+                        item { MenuHeader(if (sub.hiddenChildren.isEmpty()) "No hidden apps here" else "Hidden apps") }
+                        items(sub.hiddenChildren) { child -> MenuNodeRow(child, false, onSub, onAppOptions, close) }
+                        item { MenuSeparator() }
+                    }
+                    items(sub.children) { child -> MenuNodeRow(child, false, onSub, onAppOptions, close) }
                 }
             }
         }
@@ -577,7 +735,8 @@ fun TopPanelHost(
                 when (current) {
                     TopMenu.APPS -> CascadeMenu(
                         applicationsNodes(context, controller), close,
-                        Modifier.offset { offsetFor(402.dp) }
+                        Modifier.offset { offsetFor(402.dp) },
+                        controller = controller,
                     )
                     TopMenu.PLACES -> CascadeMenu(
                         placesNodes(context, controller), close,
@@ -974,21 +1133,26 @@ private fun applicationsNodes(context: Context, controller: PanelController): Li
     val s = Prefs.state.value
     val groups = AppRepository.apps.value.groupBy { s.categoryOf(it) }.toSortedMap()
     val nodes = mutableListOf<MenuNode>()
+    fun appNode(app: AppEntry, hidden: Boolean = false) = MenuAction(
+        app.label,
+        image = app.icon,
+        pinPkg = if (hidden) null else app.pkg,
+        appPkg = app.pkg,
+        dimmed = hidden,
+    ) { controller.launch(app.pkg) }
     groups.forEach { (category, apps) ->
-        val pinnedFirst = apps.filter { it.pkg in s.pinned }
-        val rest = apps.filterNot { it.pkg in s.pinned }
-        fun appNode(app: AppEntry) =
-            MenuAction(
-                app.label,
-                image = app.icon,
-                pinPkg = app.pkg,
-                onLongClick = { controller.openAppOptions(app.pkg) },
-            ) { controller.launch(app.pkg) }
+        val visible = apps.filterNot { it.pkg in s.hiddenApps }
+        val hidden = apps.filter { it.pkg in s.hiddenApps }
+        val pinnedFirst = visible.filter { it.pkg in s.pinned }
+        val rest = visible.filterNot { it.pkg in s.pinned }
         val children = mutableListOf<MenuNode>()
         pinnedFirst.forEach { children += appNode(it) }
         if (pinnedFirst.isNotEmpty() && rest.isNotEmpty()) children += MenuSep
         rest.forEach { children += appNode(it) }
-        nodes += SubMenu(category, icon = categoryIcon(category), children = children)
+        nodes += SubMenu(
+            category, icon = categoryIcon(category), children = children,
+            hiddenChildren = hidden.map { appNode(it, hidden = true) },
+        )
     }
     if (groups.isEmpty()) nodes += MenuAction("Loading…") {}
     nodes += MenuSep
@@ -1255,6 +1419,10 @@ private fun TaskMenu(
         close()
         controller.taskClicked(pkg)
     }
+    MenuItem("Close App", icon = Icons.Filled.PowerSettingsNew) {
+        close()
+        controller.closeApp(pkg)
+    }
     MenuItem("Open in a Window", icon = Icons.Filled.PictureInPicture) {
         close()
         controller.launch(pkg, windowed = true)
@@ -1291,10 +1459,6 @@ private fun TaskMenu(
         controller.openAppOptions(pkg)
     }
     MenuSeparator()
-    MenuItem("Close App", icon = Icons.Filled.PowerSettingsNew) {
-        close()
-        controller.closeApp(pkg)
-    }
     MenuItem("Remove from Window List", icon = Icons.Filled.Close) {
         close()
         PanelState.remove(pkg)

@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -192,6 +194,11 @@ fun DesktopGrid(
     var resizing by remember { mutableStateOf<DesktopItem?>(null) }
     var gridDialog by remember { mutableStateOf(false) }
     var recategorize by remember { mutableStateOf<AppEntry?>(null) }
+    var openFolder by remember { mutableStateOf<Long?>(null) }
+    var newFolderAt by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var renaming by remember { mutableStateOf<DesktopItem?>(null) }
+    var editingFolder by remember { mutableStateOf<Long?>(null) }
+    var addToFolderPkg by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(cols, rows) { DesktopStore.reflow(cols, rows) }
 
@@ -265,6 +272,9 @@ fun DesktopGrid(
                                         onLongClick = openMenu,
                                     ) { controller.launch(app.pkg) }
                                 }
+                            }
+                            ItemType.FOLDER -> FolderIcon(item, byPkg, settings.iconLabels, onLongClick = openMenu) {
+                                openFolder = item.id
                             }
                             ItemType.WIDGET -> WidgetCell(
                                 item,
@@ -343,6 +353,10 @@ fun DesktopGrid(
                                 onMove = { moving = p.item },
                                 onResize = { resizing = p.item },
                                 onCategory = { recategorize = p.item.pkg?.let { byPkg[it] } },
+                                onOpenFolder = { openFolder = p.item.id },
+                                onRename = { renaming = p.item },
+                                onEditFolder = { editingFolder = p.item.id },
+                                onAddToFolder = { addToFolderPkg = p.item.pkg },
                             )
                             is DesktopPopup.ForDesktop -> {
                                 MenuItem("Add Application to Desktop…", icon = Icons.Filled.Add) {
@@ -352,6 +366,10 @@ fun DesktopGrid(
                                 MenuItem("Add Widget…", icon = Icons.Filled.Widgets) {
                                     close()
                                     onPickWidget(p.cell)
+                                }
+                                MenuItem("New Folder…", iconRes = R.drawable.ic_tango_folder) {
+                                    close()
+                                    newFolderAt = p.cell
                                 }
                                 MenuSeparator()
                                 MenuItem("Desktop Grid…", icon = Icons.Filled.GridOn) {
@@ -380,6 +398,49 @@ fun DesktopGrid(
     }
     if (gridDialog) GridDialog(settings) { gridDialog = false }
     recategorize?.let { app -> CategoryDialog(app, settings) { recategorize = null } }
+    openFolder?.let { id ->
+        val folder = items.firstOrNull { it.id == id }
+        if (folder == null) openFolder = null
+        else FolderPopup(folder, byPkg, controller, onEdit = { editingFolder = id }) { openFolder = null }
+    }
+    newFolderAt?.let { cell ->
+        NameDialog("New Folder", "New Folder") { name ->
+            newFolderAt = null
+            if (name != null) {
+                val id = DesktopStore.addFolder(name, cols, rows, cell)
+                if (id == null) Toast.makeText(context, "The desktop is full", Toast.LENGTH_SHORT).show()
+                else editingFolder = id
+            }
+        }
+    }
+    renaming?.let { f ->
+        NameDialog("Rename Folder", f.name ?: "Folder") { name ->
+            renaming = null
+            if (name != null) DesktopStore.renameFolder(f.id, name)
+        }
+    }
+    editingFolder?.let { id ->
+        val folder = items.firstOrNull { it.id == id }
+        if (folder == null) editingFolder = null
+        else FolderAppsDialog(folder, settings) { editingFolder = null }
+    }
+    addToFolderPkg?.let { pkg ->
+        AlertDialog(
+            onDismissRequest = { addToFolderPkg = null },
+            title = { Text("Add to Folder") },
+            text = {
+                Column {
+                    items.filter { it.type == ItemType.FOLDER }.forEach { f ->
+                        DialogOption(f.name ?: "Folder") {
+                            DesktopStore.addToFolder(f.id, pkg)
+                            addToFolderPkg = null
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { addToFolderPkg = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 private fun openSpecial(type: ItemType, controller: PanelController, context: android.content.Context) {
@@ -404,9 +465,38 @@ private fun ItemMenu(
     onMove: () -> Unit,
     onResize: () -> Unit,
     onCategory: () -> Unit,
+    onOpenFolder: () -> Unit,
+    onRename: () -> Unit,
+    onEditFolder: () -> Unit,
+    onAddToFolder: () -> Unit,
 ) {
     val context = LocalContext.current
     when (item.type) {
+        ItemType.FOLDER -> {
+            MenuHeader(item.name ?: "Folder")
+            MenuSeparator()
+            MenuItem("Open", icon = Icons.Filled.OpenInNew) {
+                close()
+                onOpenFolder()
+            }
+            MenuItem("Choose Apps…", icon = Icons.Filled.Add) {
+                close()
+                onEditFolder()
+            }
+            MenuItem("Rename…", icon = Icons.Filled.Edit) {
+                close()
+                onRename()
+            }
+            MenuItem("Move", icon = Icons.Filled.OpenWith) {
+                close()
+                onMove()
+            }
+            MenuSeparator()
+            MenuItem("Remove Folder", icon = Icons.Filled.Delete) {
+                close()
+                DesktopStore.remove(item.id)
+            }
+        }
         ItemType.APP -> {
             val pkg = item.pkg ?: return
             MenuHeader(byPkg[pkg]?.label ?: pkg)
@@ -430,6 +520,12 @@ private fun ItemMenu(
             ) {
                 close()
                 Prefs.togglePinned(pkg)
+            }
+            if (DesktopStore.folders().isNotEmpty()) {
+                MenuItem("Add to Folder…", iconRes = R.drawable.ic_tango_folder) {
+                    close()
+                    onAddToFolder()
+                }
             }
             MenuItem("Change Category…", icon = Icons.Filled.Category) {
                 close()
@@ -481,6 +577,160 @@ private fun ItemMenu(
             }
         }
     }
+}
+
+/** A Tango folder with up to four of its apps peeking out. */
+@Composable
+private fun FolderIcon(
+    item: DesktopItem,
+    byPkg: Map<String, AppEntry>,
+    showLabel: Boolean,
+    onLongClick: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val apps = item.pkgs.mapNotNull { byPkg[it] }.take(4)
+    Column(
+        Modifier
+            .padding(2.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(48.dp)) {
+            Image(painterResource(R.drawable.ic_tango_folder), null, Modifier.size(48.dp))
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                apps.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                        row.forEach { Image(it.icon, null, Modifier.size(13.dp)) }
+                    }
+                }
+            }
+        }
+        if (showLabel) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                item.name ?: "Folder",
+                color = Color.White,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.9f), Offset(1f, 1f), 3f)),
+            )
+        }
+    }
+}
+
+/** An open folder: its apps in a grid. */
+@Composable
+private fun FolderPopup(
+    folder: DesktopItem,
+    byPkg: Map<String, AppEntry>,
+    controller: PanelController,
+    onEdit: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = LocalPanelColors.current
+    val apps = folder.pkgs.mapNotNull { byPkg[it] }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(c.menu)
+                .border(1.dp, c.menuBorder, RoundedCornerShape(6.dp))
+                .padding(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.ic_tango_folder), null, Modifier.size(24.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(folder.name ?: "Folder", Modifier.weight(1f), color = c.menuText, fontWeight = FontWeight.Bold)
+                TextButton(onClick = onEdit) { Text("Choose Apps") }
+            }
+            if (apps.isEmpty()) {
+                Text("This folder is empty. Tap Choose Apps to fill it.", color = c.dimText, modifier = Modifier.padding(16.dp))
+            } else {
+                LazyVerticalGrid(columns = GridCells.Adaptive(76.dp), modifier = Modifier.heightIn(max = 420.dp)) {
+                    items(apps, key = { it.pkg }) { app ->
+                        DesktopIcon(app.label, image = app.icon, textColor = c.menuText, shadow = false) {
+                            onDismiss()
+                            controller.launch(app.pkg)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NameDialog(title: String, initial: String, onDone: (String?) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = { onDone(null) },
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        },
+        confirmButton = { TextButton(onClick = { onDone(name.trim()) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancel") } },
+    )
+}
+
+/** Tick the apps that belong in a folder. */
+@Composable
+private fun FolderAppsDialog(folder: DesktopItem, settings: PanelSettings, onDismiss: () -> Unit) {
+    val apps by AppRepository.apps.collectAsState()
+    var chosen by remember(folder.id) { mutableStateOf(folder.pkgs.toSet()) }
+    var query by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Apps in ${folder.name ?: "Folder"}") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("Search apps") }, modifier = Modifier.fillMaxWidth(),
+                )
+                val shown = apps.filter { query.isBlank() || it.label.contains(query.trim(), true) }
+                    .sortedByDescending { it.pkg in chosen }
+                LazyColumn {
+                    items(shown, key = { it.pkg }) { app ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { chosen = if (app.pkg in chosen) chosen - app.pkg else chosen + app.pkg }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = app.pkg in chosen,
+                                onCheckedChange = { on -> chosen = if (on) chosen + app.pkg else chosen - app.pkg },
+                            )
+                            Image(app.icon, null, Modifier.size(28.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(app.label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val ordered = folder.pkgs.filter { it in chosen } + chosen.filterNot { it in folder.pkgs }
+                DesktopStore.setFolderApps(folder.id, ordered)
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -626,8 +876,9 @@ fun AppDrawer(
     val desktop by DesktopStore.items.collectAsState()
     var query by remember { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<AppEntry?>(null) }
-    val filtered = remember(apps, query) {
-        if (query.isBlank()) apps else apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
+    val filtered = remember(apps, query, settings.hiddenApps) {
+        val visible = apps.filterNot { it.pkg in settings.hiddenApps }
+        if (query.isBlank()) visible else visible.filter { it.label.contains(query.trim(), ignoreCase = true) }
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)) {
@@ -716,6 +967,10 @@ fun AppOptionsDialog(
                     onDismiss()
                 }
                 DialogOption("Change category (now: ${settings.categoryOf(app)})") { pickCategory = true }
+                DialogOption(if (app.pkg in settings.hiddenApps) "Unhide app" else "Hide app") {
+                    Prefs.toggleHiddenApp(app.pkg)
+                    onDismiss()
+                }
                 DialogOption("Open in a window") {
                     controller.launch(app.pkg, windowed = true)
                     onDismiss()

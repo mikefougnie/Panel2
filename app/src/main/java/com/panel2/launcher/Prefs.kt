@@ -76,6 +76,8 @@ data class PanelSettings(
     val pinned: List<String> = emptyList(),
     val desktop: List<String> = emptyList(), // legacy, migrated into DesktopStore
     val hiddenIn: Set<String> = emptySet(),
+    /** Apps hidden from the menus (hold a category for 2 seconds to see them). */
+    val hiddenApps: Set<String> = emptySet(),
     /** App package -> menu category chosen by the user. */
     val categoryOverrides: Map<String, String> = emptyMap(),
 )
@@ -173,6 +175,7 @@ object Prefs {
             desktop = list("desktop"),
             hiddenIn = list("hiddenIn").toSet(),
             categoryOverrides = loadCategories(),
+            hiddenApps = list("hiddenApps").toSet(),
         )
     }
 
@@ -226,6 +229,7 @@ object Prefs {
 
     fun togglePinned(pkg: String) = toggle("pinned", pkg)
     fun toggleHidden(pkg: String) = toggle("hiddenIn", pkg)
+    fun toggleHiddenApp(pkg: String) = toggle("hiddenApps", pkg)
     fun clearLegacyDesktop() = edit { remove("desktop") }
 
     /**

@@ -111,6 +111,13 @@ class PanelService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         if (stopTarget != null && isSettingsPackage(event.packageName?.toString())) stepForceStop()
+        val evPkg = event.packageName?.toString()
+        if (recentsPkg != null && evPkg == recentsPkg) {
+            when (event.eventType) {
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED -> scanRecents()
+                AccessibilityEvent.TYPE_VIEW_CLICKED -> onRecentsClick(event)
+            }
+        }
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val pkg = event.packageName?.toString()
@@ -209,8 +216,93 @@ class PanelService : AccessibilityService() {
         }
     }
 
+    // ----- Recents: notice apps swiped away or "Close all" -----
+
+    private var recentsPkg: String? = null
+    private var recentsSeen: Set<String> = emptySet()
+    private var recentsFirstScan = true
+    private var lastRecentsScan = 0L
+    private var pendingRemoval: kotlinx.coroutines.Job? = null
+
+    private fun startRecents(pkg: String) {
+        if (recentsPkg == pkg) return
+        recentsPkg = pkg
+        recentsSeen = emptySet()
+        recentsFirstScan = true
+        scope.launch {
+            delay(400)
+            scanRecents()
+        }
+    }
+
+    private fun endRecents() {
+        recentsPkg = null
+        pendingRemoval?.cancel()
+        pendingRemoval = null
+    }
+
+    private fun collectTexts(root: android.view.accessibility.AccessibilityNodeInfo): List<String> {
+        val out = ArrayList<String>()
+        val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 800) {
+            val n = queue.removeFirst()
+            visited++
+            n.text?.toString()?.takeIf { it.isNotBlank() }?.let { out += it }
+            n.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { out += it }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        return out
+    }
+
+    private fun scheduleRemoval(pkgs: Set<String>) {
+        if (pkgs.isEmpty()) return
+        pendingRemoval?.cancel()
+        // Wait a moment: if an app opens instead (you tapped a card), nothing is removed.
+        pendingRemoval = scope.launch {
+            delay(700)
+            if (recentsPkg != null) pkgs.forEach { PanelState.remove(it) }
+        }
+    }
+
+    private fun scanRecents() {
+        val pkg = recentsPkg ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastRecentsScan < 250) return
+        lastRecentsScan = now
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != pkg) return
+        val texts = collectTexts(root)
+        val running = PanelState.running.value
+        val present = running.filter { p ->
+            val label = AppRepository.get(p)?.label ?: return@filter false
+            texts.any { it.contains(label, ignoreCase = true) }
+        }.toSet()
+        val emptyRecents = texts.any { it.contains("no recent", ignoreCase = true) }
+        if (recentsFirstScan) {
+            recentsFirstScan = false
+            recentsSeen = present
+            // Apps already gone from Recents when it opens were closed some other way.
+            if (present.size >= 2 || emptyRecents) scheduleRemoval(running.toSet() - present)
+            return
+        }
+        val gone = recentsSeen - present
+        if (gone.isNotEmpty() && (present.isNotEmpty() || emptyRecents)) scheduleRemoval(gone)
+        if (present.isNotEmpty()) recentsSeen = present
+    }
+
+    private fun onRecentsClick(event: AccessibilityEvent) {
+        val words = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
+        if ("close all" in words || "clear all" in words) {
+            PanelState.running.value = emptyList()
+        }
+    }
+
     private fun onWindowState(pkg: String, className: String?) {
         if (stopTarget != null && isSettingsPackage(pkg)) return // our own Close App trip
+        if (pkg in homePackages && pkg != packageName) startRecents(pkg)
+        else if (pkg != "com.android.systemui") endRecents()
         when {
             pkg == packageName -> {
                 when (className) {

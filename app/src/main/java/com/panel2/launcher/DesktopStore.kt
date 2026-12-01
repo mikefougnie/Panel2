@@ -14,7 +14,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
-enum class ItemType { APP, WIDGET, COMPUTER, HOME, TRASH }
+enum class ItemType { APP, WIDGET, COMPUTER, HOME, TRASH, FOLDER }
 
 data class DesktopItem(
     val id: Long,
@@ -25,6 +25,9 @@ data class DesktopItem(
     val row: Int = 0,
     val spanX: Int = 1,
     val spanY: Int = 1,
+    /** Folders only. */
+    val name: String? = null,
+    val pkgs: List<String> = emptyList(),
 ) {
     fun overlaps(c: Int, r: Int, w: Int, h: Int): Boolean =
         c < col + spanX && col < c + w && r < row + spanY && row < r + h
@@ -75,6 +78,8 @@ object DesktopStore {
                 row = o.optInt("row"),
                 spanX = o.optInt("spanX", 1).coerceAtLeast(1),
                 spanY = o.optInt("spanY", 1).coerceAtLeast(1),
+                name = if (o.has("name")) o.getString("name") else null,
+                pkgs = o.optJSONArray("pkgs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
             )
         }
     }.getOrDefault(emptyList())
@@ -91,6 +96,8 @@ object DesktopStore {
                 put("row", item.row)
                 put("spanX", item.spanX)
                 put("spanY", item.spanY)
+                if (item.name != null) put("name", item.name)
+                if (item.pkgs.isNotEmpty()) put("pkgs", JSONArray(item.pkgs))
             })
         }
         sp.edit().putString("items", arr.toString()).apply()
@@ -146,6 +153,36 @@ object DesktopStore {
         save()
     }
 
+    // ----- folders -----
+
+    fun folders(): List<DesktopItem> = _items.value.filter { it.type == ItemType.FOLDER }
+
+    fun addFolder(name: String, cols: Int, rows: Int, near: Pair<Int, Int>?): Long? {
+        val spot = findFree(1, 1, cols, rows, near) ?: return null
+        val id = nextId()
+        _items.value = _items.value + DesktopItem(
+            id, ItemType.FOLDER, col = spot.first, row = spot.second, name = name.ifBlank { "Folder" }
+        )
+        save()
+        return id
+    }
+
+    fun renameFolder(id: Long, name: String) = update(id) { it.copy(name = name.ifBlank { "Folder" }) }
+
+    fun setFolderApps(id: Long, pkgs: List<String>) {
+        update(id) { it.copy(pkgs = pkgs.distinct()) }
+        // An app in a folder doesn't also need its own desktop icon.
+        _items.value = _items.value.filterNot { it.type == ItemType.APP && it.pkg in pkgs }
+        save()
+    }
+
+    fun addToFolder(id: Long, pkg: String) {
+        val folder = _items.value.firstOrNull { it.id == id } ?: return
+        setFolderApps(id, folder.pkgs + pkg)
+    }
+
+    fun removeFromFolder(id: Long, pkg: String) = update(id) { it.copy(pkgs = it.pkgs - pkg) }
+
     fun move(id: Long, c: Int, r: Int) = update(id) { it.copy(col = c, row = r) }
 
     fun resize(id: Long, w: Int, h: Int) = update(id) { it.copy(spanX = w, spanY = h) }
@@ -161,7 +198,9 @@ object DesktopStore {
     }
 
     fun removeApp(pkg: String) {
-        _items.value = _items.value.filterNot { it.type == ItemType.APP && it.pkg == pkg }
+        _items.value = _items.value
+            .filterNot { it.type == ItemType.APP && it.pkg == pkg }
+            .map { if (it.type == ItemType.FOLDER && pkg in it.pkgs) it.copy(pkgs = it.pkgs - pkg) else it }
         save()
     }
 

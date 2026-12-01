@@ -556,6 +556,16 @@ private fun SettingsScreen(
                     }
                 }
             }
+            if (settings.hiddenApps.isNotEmpty()) {
+                item { Label("Hidden apps (hold a category for 2 seconds to see them in the menu)") }
+                items(settings.hiddenApps.toList()) { pkg ->
+                    val label = apps.firstOrNull { it.pkg == pkg }?.label ?: pkg
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f))
+                        TextButton(onClick = { Prefs.toggleHiddenApp(pkg) }) { Text("Unhide") }
+                    }
+                }
+            }
             if (settings.hiddenIn.isNotEmpty()) {
                 item { Label("Panels are hidden in these apps") }
                 items(settings.hiddenIn.toList()) { pkg ->
