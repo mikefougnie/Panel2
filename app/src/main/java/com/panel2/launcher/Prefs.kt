@@ -76,7 +76,20 @@ data class PanelSettings(
     val pinned: List<String> = emptyList(),
     val desktop: List<String> = emptyList(), // legacy, migrated into DesktopStore
     val hiddenIn: Set<String> = emptySet(),
+    /** App package -> menu category chosen by the user. */
+    val categoryOverrides: Map<String, String> = emptyMap(),
 )
+
+/** GNOME 2's Applications menu categories. */
+val StandardCategories = listOf(
+    "Accessories", "Games", "Graphics", "Internet", "Office", "Programming",
+    "Sound & Video", "System Tools", "Universal Access", "Other",
+)
+
+fun PanelSettings.categoryOf(app: AppEntry): String = categoryOverrides[app.pkg] ?: app.category
+
+fun PanelSettings.allCategories(): List<String> =
+    (StandardCategories + categoryOverrides.values).distinct()
 
 object Keys {
     const val USE_24H = "use24h"
@@ -159,7 +172,22 @@ object Prefs {
             pinned = list("pinned"),
             desktop = list("desktop"),
             hiddenIn = list("hiddenIn").toSet(),
+            categoryOverrides = loadCategories(),
         )
+    }
+
+    private fun loadCategories(): Map<String, String> = runCatching {
+        val o = org.json.JSONObject(sp.getString("categories", null) ?: "{}")
+        o.keys().asSequence().associateWith { o.getString(it) }
+    }.getOrDefault(emptyMap())
+
+    /** null resets the app to its automatic category. */
+    fun setCategory(pkg: String, category: String?) {
+        val map = loadCategories().toMutableMap()
+        if (category.isNullOrBlank()) map.remove(pkg) else map[pkg] = category.trim()
+        val o = org.json.JSONObject()
+        map.forEach { (k, v) -> o.put(k, v) }
+        edit { putString("categories", o.toString()) }
     }
 
     private fun edit(block: SharedPreferences.Editor.() -> Unit) {

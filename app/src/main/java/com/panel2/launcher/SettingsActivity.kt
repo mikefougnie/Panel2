@@ -140,6 +140,7 @@ private fun SettingsScreen(
     val gallery = remember(resumeTick) { WallpaperGallery.list(context) }
     val apps by AppRepository.apps.collectAsState()
     var fmDialog by remember { mutableStateOf(false) }
+    var categoriesDialog by remember { mutableStateOf(false) }
 
     fun open(vararg intents: Intent) = SystemActions.start(context, *intents)
     fun appInfoIntent() = Intent(
@@ -540,6 +541,21 @@ private fun SettingsScreen(
                     }
                 }
             }
+            item {
+                Card(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { categoriesDialog = true }
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("App categories", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Move apps between Applications menu categories, or make your own",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
             if (settings.hiddenIn.isNotEmpty()) {
                 item { Label("Panels are hidden in these apps") }
                 items(settings.hiddenIn.toList()) { pkg ->
@@ -589,6 +605,9 @@ private fun SettingsScreen(
         }
     }
 
+    if (categoriesDialog) {
+        CategoriesListDialog(settings) { categoriesDialog = false }
+    }
     if (fmDialog) {
         FileManagerDialog(settings, apps) { fmDialog = false }
     }

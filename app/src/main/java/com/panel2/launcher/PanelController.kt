@@ -68,6 +68,20 @@ class PanelController(private val context: Context) {
 
     fun openFolder(name: String) = SystemActions.openFolder(context, name)
 
+    fun openAppOptions(pkg: String) = start(
+        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_APP_OPTIONS, pkg)
+    )
+
+    /** Force-stops an app (through its App info screen) and takes it off the window list. */
+    fun closeApp(pkg: String) {
+        val service = PanelState.service
+        if (service != null) {
+            service.forceStop(pkg)
+        } else {
+            appInfo(pkg)
+        }
+    }
+
     fun openSettings() = start(Intent(context, SettingsActivity::class.java))
 
     fun appInfo(pkg: String) = start(

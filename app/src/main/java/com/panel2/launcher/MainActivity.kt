@@ -41,12 +41,14 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_DRAWER = "open_drawer"
         const val EXTRA_WIDGETS = "open_widgets"
+        const val EXTRA_APP_OPTIONS = "app_options"
         private const val REQUEST_CONFIGURE = 4101
     }
 
     private var drawerOpen by mutableStateOf(false)
     private var pickApp by mutableStateOf(false)
     private var widgetPickerOpen by mutableStateOf(false)
+    private var optionsFor by mutableStateOf<String?>(null)
     private var target: Pair<Int, Int>? = null
     private var resumeTick by mutableIntStateOf(0)
 
@@ -98,6 +100,11 @@ class MainActivity : ComponentActivity() {
                             addWidget(info, target)
                         },
                     )
+                    val apps by AppRepository.apps.collectAsState()
+                    val optionsApp = optionsFor?.let { pkg -> apps.firstOrNull { it.pkg == pkg } }
+                    if (optionsApp != null) {
+                        AppOptionsDialog(optionsApp, settings, controller, onDismiss = { optionsFor = null })
+                    }
                 }
             }
         }
@@ -118,6 +125,7 @@ class MainActivity : ComponentActivity() {
         pickApp = false
         widgetPickerOpen = intent?.getBooleanExtra(EXTRA_WIDGETS, false) == true
         if (widgetPickerOpen) target = null
+        optionsFor = intent?.getStringExtra(EXTRA_APP_OPTIONS)
     }
 
     override fun onStart() {

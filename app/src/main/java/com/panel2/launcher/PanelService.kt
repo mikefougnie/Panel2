@@ -110,6 +110,7 @@ class PanelService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
+        if (stopTarget != null && isSettingsPackage(event.packageName?.toString())) stepForceStop()
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val pkg = event.packageName?.toString()
@@ -124,7 +125,92 @@ class PanelService : AccessibilityService() {
         }
     }
 
+    // ----- Close App: taps "Force stop" on the app's App info screen -----
+
+    private var stopTarget: String? = null
+    private var stopStage = 0
+    private var stopStarted = 0L
+    private var stopWasForeground = false
+
+    fun forceStop(pkg: String) {
+        stopTarget = pkg
+        stopStage = 1
+        stopStarted = System.currentTimeMillis()
+        stopWasForeground = PanelState.foreground.value == pkg
+        PanelState.remove(pkg)
+        val intent = Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package", pkg, null)
+        ).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY or
+                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+        )
+        runCatching { startActivity(intent) }.onFailure { stopTarget = null }
+        scope.launch {
+            // Give up after a few seconds if the buttons never show up.
+            delay(7_000)
+            if (stopTarget == pkg) finishForceStop(success = false)
+        }
+    }
+
+    private fun isSettingsPackage(pkg: String?) =
+        pkg == "com.android.settings" || pkg == "com.samsung.android.settings"
+
+    private fun clickable(node: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
+        var n = node
+        while (n != null && !n.isClickable) n = n.parent
+        return n
+    }
+
+    private fun stepForceStop() {
+        val target = stopTarget ?: return
+        val root = rootInActiveWindow ?: return
+        if (!isSettingsPackage(root.packageName?.toString())) return
+        when (stopStage) {
+            1 -> {
+                val button = root.findAccessibilityNodeInfosByText("Force stop")
+                    .firstOrNull { it.text?.toString()?.equals("Force stop", ignoreCase = true) == true }
+                    ?: root.findAccessibilityNodeInfosByViewId("com.android.settings:id/force_stop_button").firstOrNull()
+                    ?: return
+                val target2 = clickable(button) ?: return
+                if (!target2.isEnabled || !button.isEnabled) {
+                    finishForceStop(success = true) // already stopped
+                    return
+                }
+                if (target2.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) stopStage = 2
+            }
+            2 -> {
+                val confirm = root.findAccessibilityNodeInfosByViewId("android:id/button1").firstOrNull()
+                    ?: root.findAccessibilityNodeInfosByText("OK").firstOrNull { it.isClickable }
+                    ?: root.findAccessibilityNodeInfosByText("Force stop")
+                        .firstOrNull { it.isClickable && it.className?.toString()?.contains("Button") == true }
+                    ?: return
+                if (clickable(confirm)?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true) {
+                    stopStage = 3
+                    scope.launch {
+                        delay(350)
+                        if (stopTarget == target) finishForceStop(success = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun finishForceStop(success: Boolean) {
+        val pkg = stopTarget ?: return
+        stopTarget = null
+        stopStage = 0
+        if (success) {
+            PanelState.remove(pkg)
+            // Leave App info. If the closed app was on screen, go home so it isn't restarted.
+            performGlobalAction(if (stopWasForeground) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
+        } else {
+            android.widget.Toast.makeText(this, "Couldn't close the app automatically. Tap Force stop.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun onWindowState(pkg: String, className: String?) {
+        if (stopTarget != null && isSettingsPackage(pkg)) return // our own Close App trip
         when {
             pkg == packageName -> {
                 when (className) {

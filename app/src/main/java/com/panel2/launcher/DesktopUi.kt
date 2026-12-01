@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GridOn
@@ -190,6 +191,7 @@ fun DesktopGrid(
     var moving by remember { mutableStateOf<DesktopItem?>(null) }
     var resizing by remember { mutableStateOf<DesktopItem?>(null) }
     var gridDialog by remember { mutableStateOf(false) }
+    var recategorize by remember { mutableStateOf<AppEntry?>(null) }
 
     LaunchedEffect(cols, rows) { DesktopStore.reflow(cols, rows) }
 
@@ -340,6 +342,7 @@ fun DesktopGrid(
                                 p.item, byPkg, settings, controller, close,
                                 onMove = { moving = p.item },
                                 onResize = { resizing = p.item },
+                                onCategory = { recategorize = p.item.pkg?.let { byPkg[it] } },
                             )
                             is DesktopPopup.ForDesktop -> {
                                 MenuItem("Add Application to Desktop…", icon = Icons.Filled.Add) {
@@ -376,6 +379,7 @@ fun DesktopGrid(
         ResizeDialog(current, cols, rows) { resizing = null }
     }
     if (gridDialog) GridDialog(settings) { gridDialog = false }
+    recategorize?.let { app -> CategoryDialog(app, settings) { recategorize = null } }
 }
 
 private fun openSpecial(type: ItemType, controller: PanelController, context: android.content.Context) {
@@ -399,6 +403,7 @@ private fun ItemMenu(
     close: () -> Unit,
     onMove: () -> Unit,
     onResize: () -> Unit,
+    onCategory: () -> Unit,
 ) {
     val context = LocalContext.current
     when (item.type) {
@@ -425,6 +430,10 @@ private fun ItemMenu(
             ) {
                 close()
                 Prefs.togglePinned(pkg)
+            }
+            MenuItem("Change Category…", icon = Icons.Filled.Category) {
+                close()
+                onCategory()
             }
             MenuItem("App Info", icon = Icons.Filled.Info) {
                 close()
@@ -668,36 +677,166 @@ fun AppDrawer(
     }
 
     menuFor?.let { app ->
-        val onDesktop = desktop.any { it.type == ItemType.APP && it.pkg == app.pkg }
-        AlertDialog(
-            onDismissRequest = { menuFor = null },
-            icon = { Image(app.icon, null, Modifier.size(40.dp)) },
-            title = { Text(app.label) },
-            text = {
-                Column {
-                    DialogOption(if (onDesktop) "Remove from desktop" else "Add to desktop") {
-                        if (onDesktop) DesktopStore.removeApp(app.pkg)
-                        else DesktopStore.addApp(app.pkg, settings.gridColumns, settings.gridRows)
-                        menuFor = null
-                    }
-                    DialogOption(if (app.pkg in settings.pinned) "Unpin from menu" else "Pin to top of its menu") {
-                        Prefs.togglePinned(app.pkg)
-                        menuFor = null
-                    }
-                    DialogOption("Open in a window") {
-                        controller.launch(app.pkg, windowed = true)
-                        menuFor = null
-                        onClose()
-                    }
-                    DialogOption("App info") {
-                        controller.appInfo(app.pkg)
-                        menuFor = null
+        AppOptionsDialog(app, settings, controller, onDismiss = { menuFor = null }, onLaunched = onClose)
+    }
+}
+
+/** Options for one app: desktop, menu pin, window, category, app info. */
+@Composable
+fun AppOptionsDialog(
+    app: AppEntry,
+    settings: PanelSettings,
+    controller: PanelController,
+    onDismiss: () -> Unit,
+    onLaunched: () -> Unit = {},
+) {
+    val desktop by DesktopStore.items.collectAsState()
+    var pickCategory by remember { mutableStateOf(false) }
+    val onDesktop = desktop.any { it.type == ItemType.APP && it.pkg == app.pkg }
+    if (pickCategory) {
+        CategoryDialog(app, settings) {
+            pickCategory = false
+            onDismiss()
+        }
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Image(app.icon, null, Modifier.size(40.dp)) },
+        title = { Text(app.label) },
+        text = {
+            Column {
+                DialogOption(if (onDesktop) "Remove from desktop" else "Add to desktop") {
+                    if (onDesktop) DesktopStore.removeApp(app.pkg)
+                    else DesktopStore.addApp(app.pkg, settings.gridColumns, settings.gridRows)
+                    onDismiss()
+                }
+                DialogOption(if (app.pkg in settings.pinned) "Unpin from menu" else "Pin to top of its menu") {
+                    Prefs.togglePinned(app.pkg)
+                    onDismiss()
+                }
+                DialogOption("Change category (now: ${settings.categoryOf(app)})") { pickCategory = true }
+                DialogOption("Open in a window") {
+                    controller.launch(app.pkg, windowed = true)
+                    onDismiss()
+                    onLaunched()
+                }
+                DialogOption("App info") {
+                    controller.appInfo(app.pkg)
+                    onDismiss()
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+/** Moves an app to another Applications menu category, or a new one. */
+@Composable
+fun CategoryDialog(app: AppEntry, settings: PanelSettings, onDismiss: () -> Unit) {
+    var custom by remember { mutableStateOf("") }
+    val current = settings.categoryOf(app)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Category for ${app.label}") },
+        text = {
+            LazyColumn {
+                items(settings.allCategories()) { cat ->
+                    Text(
+                        cat,
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                Prefs.setCategory(app.pkg, cat)
+                                onDismiss()
+                            }
+                            .padding(vertical = 10.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (cat == current) FontWeight.Bold else FontWeight.Normal,
+                    )
+                }
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = custom,
+                            onValueChange = { custom = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text("New category") },
+                            singleLine = true,
+                        )
+                        TextButton(
+                            enabled = custom.isNotBlank(),
+                            onClick = {
+                                Prefs.setCategory(app.pkg, custom)
+                                onDismiss()
+                            },
+                        ) { Text("Add") }
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { menuFor = null }) { Text("Close") } },
-        )
+                if (settings.categoryOverrides.containsKey(app.pkg)) {
+                    item {
+                        TextButton(onClick = {
+                            Prefs.setCategory(app.pkg, null)
+                            onDismiss()
+                        }) { Text("Reset to automatic (${app.category})") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Lists every app with its category, for recategorising in bulk. */
+@Composable
+fun CategoriesListDialog(settings: PanelSettings, onDismiss: () -> Unit) {
+    val apps by AppRepository.apps.collectAsState()
+    var editing by remember { mutableStateOf<AppEntry?>(null) }
+    var query by remember { mutableStateOf("") }
+    val e = editing
+    if (e != null) {
+        CategoryDialog(e, settings) { editing = null }
+        return
     }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("App Categories") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Search apps") },
+                    singleLine = true,
+                )
+                val shown = apps.filter { query.isBlank() || it.label.contains(query.trim(), true) }
+                LazyColumn {
+                    items(shown, key = { it.pkg }) { app ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { editing = app }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Image(app.icon, null, Modifier.size(28.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    settings.categoryOf(app) +
+                                        if (settings.categoryOverrides.containsKey(app.pkg)) " (changed)" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }
 
 @Composable

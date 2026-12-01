@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
@@ -970,8 +971,8 @@ private fun categoryIcon(category: String): ImageVector = when (category) {
 }
 
 private fun applicationsNodes(context: Context, controller: PanelController): List<MenuNode> {
-    val groups = AppRepository.apps.value.groupBy { it.category }.toSortedMap()
     val s = Prefs.state.value
+    val groups = AppRepository.apps.value.groupBy { s.categoryOf(it) }.toSortedMap()
     val nodes = mutableListOf<MenuNode>()
     groups.forEach { (category, apps) ->
         val pinnedFirst = apps.filter { it.pkg in s.pinned }
@@ -981,14 +982,7 @@ private fun applicationsNodes(context: Context, controller: PanelController): Li
                 app.label,
                 image = app.icon,
                 pinPkg = app.pkg,
-                onLongClick = {
-                    val ok = DesktopStore.addApp(app.pkg, s.gridColumns, s.gridRows)
-                    Toast.makeText(
-                        context,
-                        if (ok) "Added ${app.label} to the desktop" else "The desktop is full",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                },
+                onLongClick = { controller.openAppOptions(app.pkg) },
             ) { controller.launch(app.pkg) }
         val children = mutableListOf<MenuNode>()
         pinnedFirst.forEach { children += appNode(it) }
@@ -1292,7 +1286,15 @@ private fun TaskMenu(
         close()
         controller.appInfo(pkg)
     }
+    MenuItem("Change Category…", icon = Icons.Filled.Category) {
+        close()
+        controller.openAppOptions(pkg)
+    }
     MenuSeparator()
+    MenuItem("Close App", icon = Icons.Filled.PowerSettingsNew) {
+        close()
+        controller.closeApp(pkg)
+    }
     MenuItem("Remove from Window List", icon = Icons.Filled.Close) {
         close()
         PanelState.remove(pkg)
