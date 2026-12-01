@@ -20,7 +20,7 @@ val DejaVuSans = FontFamily(
     Font(R.font.dejavu_sans_bold, FontWeight.Bold),
 )
 
-/** Colours modelled on the Clearlooks theme GNOME 2 shipped with. */
+/** Colours for the panels and menus. Flat themes use the same colour for top and bottom. */
 data class PanelColors(
     val panelTop: Color,
     val panelBottom: Color,
@@ -44,47 +44,42 @@ data class PanelColors(
     val isDark: Boolean,
 )
 
-fun panelColors(dark: Boolean, accent: Color, opacity: Float): PanelColors {
-    val a = opacity.coerceIn(0.3f, 1f)
-    return if (dark) {
-        val hl = lerp(accent, Color.White, 0.1f)
-        PanelColors(
-            panelTop = Color(0xFF4A4E50).copy(alpha = a),
-            panelBottom = Color(0xFF2E3132).copy(alpha = a),
-            panelEdge = Color(0xFF131415),
-            panelHighlight = Color(0x22FFFFFF),
-            text = Color(0xFFEEEEEC),
-            dimText = Color(0xFFA3A7A8),
-            iconTint = lerp(accent, Color.White, 0.45f),
-            menu = Color(0xFF34383A),
-            menuText = Color(0xFFEEEEEC),
-            menuBorder = Color(0xFF131415),
-            highlight = hl,
-            highlightTop = lerp(hl, Color.White, 0.25f),
-            highlightBorder = lerp(hl, Color.Black, 0.35f),
-            highlightText = Color.White,
-            buttonTop = Color(0xFF5A5E60),
-            buttonBottom = Color(0xFF404446),
-            buttonActiveTop = Color(0xFF242628),
-            buttonActiveBottom = Color(0xFF34383A),
-            buttonBorder = Color(0xFF151617),
-            isDark = true,
-        )
+private const val CLEARLOOKS_BLUE = 0xFF86ABD9
+private const val BREEZE_BLUE = 0xFF3DAEE9
+
+enum class ThemeLook { CLEARLOOKS, BREEZE, BREEZE_DARK }
+
+fun lookFor(dark: Boolean, s: PanelSettings): ThemeLook = when {
+    dark -> ThemeLook.BREEZE_DARK
+    s.lightStyle == LightStyle.BREEZE -> ThemeLook.BREEZE
+    else -> ThemeLook.CLEARLOOKS
+}
+
+fun accentFor(look: ThemeLook, accent: Accent): Color =
+    if (accent == Accent.AUTO) {
+        Color(if (look == ThemeLook.CLEARLOOKS) CLEARLOOKS_BLUE else BREEZE_BLUE)
     } else {
-        PanelColors(
+        Color(accent.argb)
+    }
+
+fun panelColors(look: ThemeLook, accent: Color, opacity: Float): PanelColors {
+    val a = opacity.coerceIn(0.3f, 1f)
+    return when (look) {
+        // GNOME 2's Clearlooks: soft vertical gradients and bevelled edges.
+        ThemeLook.CLEARLOOKS -> PanelColors(
             panelTop = Color(0xFFF4F3F2).copy(alpha = a),
             panelBottom = Color(0xFFDBD8D3).copy(alpha = a),
             panelEdge = Color(0xFF9F9B95),
             panelHighlight = Color(0xCCFFFFFF),
             text = Color(0xFF1F2223),
             dimText = Color(0xFF6B7072),
-            iconTint = accent,
+            iconTint = lerp(accent, Color.Black, 0.25f),
             menu = Color(0xFFFCFCFB),
             menuText = Color(0xFF1F2223),
             menuBorder = Color(0xFF9C9891),
-            highlight = accent,
+            highlight = lerp(accent, Color.Black, 0.12f),
             highlightTop = lerp(accent, Color.White, 0.3f),
-            highlightBorder = lerp(accent, Color.Black, 0.25f),
+            highlightBorder = lerp(accent, Color.Black, 0.35f),
             highlightText = Color.White,
             buttonTop = Color(0xFFFDFDFC),
             buttonBottom = Color(0xFFE3E0DB),
@@ -93,10 +88,57 @@ fun panelColors(dark: Boolean, accent: Color, opacity: Float): PanelColors {
             buttonBorder = Color(0xFF8F8B85),
             isDark = false,
         )
+        // KDE Breeze: flat surfaces, thin borders, bright blue selection.
+        ThemeLook.BREEZE -> PanelColors(
+            panelTop = Color(0xFFEFF0F1).copy(alpha = a),
+            panelBottom = Color(0xFFEFF0F1).copy(alpha = a),
+            panelEdge = Color(0xFFBDC3C7),
+            panelHighlight = Color(0x00FFFFFF),
+            text = Color(0xFF232627),
+            dimText = Color(0xFF7F8C8D),
+            iconTint = lerp(accent, Color.Black, 0.2f),
+            menu = Color(0xFFFCFCFC),
+            menuText = Color(0xFF232627),
+            menuBorder = Color(0xFFBDC3C7),
+            highlight = accent,
+            highlightTop = accent,
+            highlightBorder = accent,
+            highlightText = Color.White,
+            buttonTop = Color(0xFFFCFCFC),
+            buttonBottom = Color(0xFFFCFCFC),
+            buttonActiveTop = lerp(Color(0xFFFCFCFC), accent, 0.25f),
+            buttonActiveBottom = lerp(Color(0xFFFCFCFC), accent, 0.25f),
+            buttonBorder = Color(0xFFBDC3C7),
+            isDark = false,
+        )
+        ThemeLook.BREEZE_DARK -> PanelColors(
+            panelTop = Color(0xFF31363B).copy(alpha = a),
+            panelBottom = Color(0xFF31363B).copy(alpha = a),
+            panelEdge = Color(0xFF1B1E20),
+            panelHighlight = Color(0x00FFFFFF),
+            text = Color(0xFFEFF0F1),
+            dimText = Color(0xFFA1A9B1),
+            iconTint = lerp(accent, Color.White, 0.15f),
+            menu = Color(0xFF232629),
+            menuText = Color(0xFFEFF0F1),
+            menuBorder = Color(0xFF4D5257),
+            highlight = accent,
+            highlightTop = accent,
+            highlightBorder = accent,
+            highlightText = Color.White,
+            buttonTop = Color(0xFF3B4045),
+            buttonBottom = Color(0xFF3B4045),
+            buttonActiveTop = lerp(Color(0xFF31363B), accent, 0.35f),
+            buttonActiveBottom = lerp(Color(0xFF31363B), accent, 0.35f),
+            buttonBorder = Color(0xFF5A6066),
+            isDark = true,
+        )
     }
 }
 
-val LocalPanelColors = staticCompositionLocalOf { panelColors(false, Color(0xFF3465A4), 1f) }
+val LocalPanelColors = staticCompositionLocalOf {
+    panelColors(ThemeLook.CLEARLOOKS, Color(CLEARLOOKS_BLUE), 1f)
+}
 
 @Composable
 fun isDarkFor(settings: PanelSettings): Boolean = when (settings.themeMode) {
@@ -131,16 +173,54 @@ private val Panel2Typography = dejaVuTypography()
 @Composable
 fun Panel2Theme(settings: PanelSettings, content: @Composable () -> Unit) {
     val dark = isDarkFor(settings)
-    val accent = Color(settings.accent.argb)
-    val scheme = if (dark) {
-        darkColorScheme(
-            primary = lerp(accent, Color.White, 0.4f),
-            secondary = lerp(accent, Color.White, 0.55f),
+    val look = lookFor(dark, settings)
+    val accent = accentFor(look, settings.accent)
+    val scheme = when (look) {
+        ThemeLook.BREEZE_DARK -> darkColorScheme(
+            primary = accent,
+            onPrimary = Color.White,
+            secondary = accent,
+            background = Color(0xFF31363B),
+            surface = Color(0xFF31363B),
+            surfaceVariant = Color(0xFF3B4045),
+            surfaceContainer = Color(0xFF2A2E32),
+            surfaceContainerHigh = Color(0xFF3B4045),
+            surfaceContainerHighest = Color(0xFF43494F),
+            onBackground = Color(0xFFEFF0F1),
+            onSurface = Color(0xFFEFF0F1),
+            onSurfaceVariant = Color(0xFFA1A9B1),
+            outline = Color(0xFF5A6066),
         )
-    } else {
-        lightColorScheme(primary = accent, secondary = accent)
+        ThemeLook.BREEZE -> lightColorScheme(
+            primary = accent,
+            onPrimary = Color.White,
+            secondary = accent,
+            background = Color(0xFFEFF0F1),
+            surface = Color(0xFFEFF0F1),
+            surfaceVariant = Color(0xFFE3E5E7),
+            surfaceContainer = Color(0xFFFCFCFC),
+            surfaceContainerHigh = Color(0xFFFCFCFC),
+            surfaceContainerHighest = Color(0xFFF4F5F6),
+            onBackground = Color(0xFF232627),
+            onSurface = Color(0xFF232627),
+            outline = Color(0xFFBDC3C7),
+        )
+        ThemeLook.CLEARLOOKS -> lightColorScheme(
+            primary = lerp(accent, Color.Black, 0.3f),
+            onPrimary = Color.White,
+            secondary = lerp(accent, Color.Black, 0.3f),
+            background = Color(0xFFEDECEB),
+            surface = Color(0xFFEDECEB),
+            surfaceVariant = Color(0xFFDCD9D4),
+            surfaceContainer = Color(0xFFFCFCFB),
+            surfaceContainerHigh = Color(0xFFFCFCFB),
+            surfaceContainerHighest = Color(0xFFF4F3F2),
+            onBackground = Color(0xFF1F2223),
+            onSurface = Color(0xFF1F2223),
+            outline = Color(0xFF9C9891),
+        )
     }
-    CompositionLocalProvider(LocalPanelColors provides panelColors(dark, accent, settings.panelOpacity)) {
+    CompositionLocalProvider(LocalPanelColors provides panelColors(look, accent, settings.panelOpacity)) {
         MaterialTheme(colorScheme = scheme, typography = Panel2Typography, content = content)
     }
 }

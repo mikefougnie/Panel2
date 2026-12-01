@@ -249,9 +249,34 @@ private fun SettingsScreen(
             }
             item {
                 Column {
+                    Label("Light theme")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LightStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = settings.lightStyle == style,
+                                onClick = { Prefs.setLightStyle(style) },
+                                label = { Text(style.label) },
+                            )
+                        }
+                    }
+                    Text(
+                        "Dark theme: Breeze Dark",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            item {
+                Column {
                     Label("Highlight colour")
-                    ColorRow(Accent.entries.map { it.argb }, settings.accent.argb) { argb ->
-                        Accent.entries.firstOrNull { it.argb == argb }?.let { Prefs.setAccent(it) }
+                    FilterChip(
+                        selected = settings.accent == Accent.AUTO,
+                        onClick = { Prefs.setAccent(Accent.AUTO) },
+                        label = { Text("Theme default") },
+                    )
+                    val choices = Accent.entries.filter { it != Accent.AUTO }
+                    ColorRow(choices.map { it.argb }, settings.accent.argb) { argb ->
+                        choices.firstOrNull { it.argb == argb }?.let { Prefs.setAccent(it) }
                     }
                 }
             }

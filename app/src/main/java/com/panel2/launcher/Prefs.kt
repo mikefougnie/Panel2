@@ -9,7 +9,14 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"), LIGHT("Light"), DARK("Dark")
 }
 
+/** The light look; dark mode always uses Breeze Dark. */
+enum class LightStyle(val label: String) {
+    CLEARLOOKS("Clearlooks"), BREEZE("Breeze")
+}
+
 enum class Accent(val label: String, val argb: Long) {
+    AUTO("Theme default", 0),
+    BREEZE_BLUE("Breeze blue", 0xFF3DAEE9),
     BLUE("Blue", 0xFF3465A4),
     GREEN("Green", 0xFF4E9A06),
     ORANGE("Orange", 0xFFCE5C00),
@@ -29,7 +36,8 @@ enum class Shading(val label: String) {
 
 data class PanelSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val accent: Accent = Accent.BLUE,
+    val accent: Accent = Accent.AUTO,
+    val lightStyle: LightStyle = LightStyle.CLEARLOOKS,
     val panelOpacity: Float = 1f,
 
     /** "system", "builtin:N", "colors", "image:<file name>" or legacy "custom". */
@@ -116,6 +124,7 @@ object Prefs {
         return PanelSettings(
             themeMode = enumPref("theme", d.themeMode),
             accent = enumPref("accent", d.accent),
+            lightStyle = enumPref("lightStyle", d.lightStyle),
             panelOpacity = sp.getFloat("opacity", d.panelOpacity),
             wallpaper = sp.getString("wallpaper", null) ?: d.wallpaper,
             customWallpaper = sp.getString("customWallpaper", null),
@@ -158,6 +167,7 @@ object Prefs {
 
     fun setTheme(mode: ThemeMode) = edit { putString("theme", mode.name) }
     fun setAccent(accent: Accent) = edit { putString("accent", accent.name) }
+    fun setLightStyle(style: LightStyle) = edit { putString("lightStyle", style.name) }
     fun setOpacity(value: Float) = edit { putFloat("opacity", value) }
     fun setMaxTasks(value: Int) = edit { putInt("maxTasks", value) }
     fun setFlag(key: String, value: Boolean) = edit { putBoolean(key, value) }
