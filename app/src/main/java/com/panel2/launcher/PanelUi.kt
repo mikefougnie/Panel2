@@ -21,6 +21,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -548,6 +549,7 @@ fun TopPanelHost(
             settings = settings,
             controller = controller,
             open = open,
+            onSwipeDown = { open = TopMenu.TRAY },
             onToggle = { m -> open = if (open == m) null else m },
             onAnchor = { m, x -> if (anchors[m] != x) anchors[m] = x },
         )
@@ -581,7 +583,12 @@ fun TopPanelHost(
                         systemNodes(controller), close,
                         Modifier.offset { offsetFor(402.dp) }
                     )
-                    TopMenu.TRAY -> TrayMenu(controller, close, Modifier.offset { offsetFor(310.dp) })
+                    TopMenu.TRAY -> if (maxWidth < 600.dp) {
+                        // Phones: a full-width notification list, like pulling down the shade.
+                        TrayMenu(controller, close, Modifier, maxWidth)
+                    } else {
+                        TrayMenu(controller, close, Modifier.offset { offsetFor(340.dp) }, 340.dp)
+                    }
                     TopMenu.CLOCK -> ClockMenu(controller, close, Modifier.align(Alignment.TopEnd))
                 }
                 }
@@ -595,12 +602,14 @@ private fun TopBar(
     settings: PanelSettings,
     controller: PanelController,
     open: TopMenu?,
+    onSwipeDown: () -> Unit,
     onToggle: (TopMenu) -> Unit,
     onAnchor: (TopMenu, Float) -> Unit,
 ) {
     val c = LocalPanelColors.current
     val h = LocalPanelHeights.current
     val context = LocalContext.current
+    val density = LocalDensity.current
     val apps by AppRepository.apps.collectAsState()
     val pinned = remember(apps, settings.pinned) {
         val byPkg = apps.associateBy { it.pkg }
@@ -611,6 +620,21 @@ private fun TopBar(
             .fillMaxWidth()
             .height(h.top)
             .panelSurface(c, top = true)
+            .pointerInput(Unit) {
+                // Swipe down on the panel = pull down the notification list.
+                val threshold = with(density) { 18.dp.toPx() }
+                var dragged = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onVerticalDrag = { _, dy ->
+                        dragged += dy
+                        if (dragged > threshold) {
+                            dragged = Float.NEGATIVE_INFINITY
+                            onSwipeDown()
+                        }
+                    },
+                )
+            }
     ) {
         val compact = maxWidth < 480.dp
         val trayRoom = ((maxWidth - (if (compact) 360.dp else 420.dp)) / 20.dp).toInt().coerceIn(1, 8)
@@ -734,11 +758,11 @@ private fun TrayIcons(maxIcons: Int, active: Boolean, onClick: () -> Unit, onAnc
 }
 
 @Composable
-private fun TrayMenu(controller: PanelController, close: () -> Unit, modifier: Modifier) {
+private fun TrayMenu(controller: PanelController, close: () -> Unit, modifier: Modifier, width: Dp) {
     val context = LocalContext.current
     val notes by Tray.notifications.collectAsState()
     val connected by Tray.connected.collectAsState()
-    MenuBox(310.dp, modifier, scroll = false) {
+    MenuBox(width, modifier, scroll = false) {
         if (!connected) {
             MenuHeader("Notification icons are off")
             MenuItem("Turn On Notification Access", icon = Icons.Filled.Notifications) {
@@ -803,7 +827,7 @@ private fun NotificationRow(n: TrayNotification, onOpen: () -> Unit, onDismiss: 
                 Text(n.title, color = c.menuText, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (n.text.isNotBlank()) {
-                Text(n.text, color = c.menuText, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(n.text, color = c.menuText, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
         if (n.clearable) {
