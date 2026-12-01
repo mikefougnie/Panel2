@@ -95,7 +95,11 @@ fun computePanelHeights(context: Context, s: PanelSettings): PanelHeights {
         match -> max(status, 24f)
         else -> s.topHeight.toFloat()
     }
-    val notch = if (s.coverSystemBars) SystemBars.topCutout(context) else null
+    // Only a wide notch (like the "Tall cutout" option) needs the menus moved; a small camera
+    // hole like the S22's is left alone so "System" stays next to "Places".
+    val minNotchPx = (56 * density).toInt()
+    val notch = (if (s.coverSystemBars) SystemBars.topCutout(context) else null)
+        ?.takeIf { it.width() >= minNotchPx }
     return PanelHeights(top.dp, bottom.dp, status.dp, nav.dp, notch?.left ?: -1, notch?.right ?: -1)
 }
 
