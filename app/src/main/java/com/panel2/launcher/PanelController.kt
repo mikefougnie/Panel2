@@ -72,14 +72,16 @@ class PanelController(private val context: Context) {
         Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_APP_OPTIONS, pkg)
     )
 
-    /** Force-stops an app (through its App info screen) and takes it off the window list. */
+    /** Closes an app the normal way: dismisses it from Recents, like swiping it away. */
     fun closeApp(pkg: String) {
         val service = PanelState.service
-        if (service != null) {
-            service.forceStop(pkg)
-        } else {
-            appInfo(pkg)
-        }
+        if (service != null) service.closeViaRecents(pkg) else PanelState.remove(pkg)
+    }
+
+    /** Force-stops an app (through its App info screen) and takes it off the window list. */
+    fun forceStop(pkg: String) {
+        val service = PanelState.service
+        if (service != null) service.forceStop(pkg) else appInfo(pkg)
     }
 
     fun openSettings() = start(Intent(context, SettingsActivity::class.java))

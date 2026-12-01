@@ -1459,6 +1459,10 @@ private fun TaskMenu(
         controller.openAppOptions(pkg)
     }
     MenuSeparator()
+    MenuItem("Force Stop", icon = Icons.Filled.PowerSettingsNew) {
+        close()
+        controller.forceStop(pkg)
+    }
     MenuItem("Remove from Window List", icon = Icons.Filled.Close) {
         close()
         PanelState.remove(pkg)

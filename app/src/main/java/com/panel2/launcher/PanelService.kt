@@ -111,6 +111,8 @@ class PanelService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         if (stopTarget != null && isSettingsPackage(event.packageName?.toString())) stepForceStop()
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) onPossibleWindowClose(event)
+        if (closeTarget != null && event.packageName?.toString() in homePackages) tryDismissInRecents()
         val evPkg = event.packageName?.toString()
         if (recentsPkg != null && evPkg == recentsPkg) {
             when (event.eventType) {
@@ -292,6 +294,128 @@ class PanelService : AccessibilityService() {
         if (present.isNotEmpty()) recentsSeen = present
     }
 
+    // ----- Close App: dismiss its card in Recents, like swiping it away -----
+
+    private var closeTarget: String? = null
+    private var closeWasForeground = false
+    private var closeTries = 0
+
+    fun closeViaRecents(pkg: String) {
+        closeTarget = pkg
+        closeWasForeground = PanelState.foreground.value == pkg
+        closeTries = 0
+        PanelState.remove(pkg)
+        performGlobalAction(GLOBAL_ACTION_RECENTS)
+        scope.launch {
+            // Keep trying while Recents animates in, then give up.
+            repeat(12) {
+                delay(250)
+                if (closeTarget != pkg) return@launch
+                tryDismissInRecents()
+            }
+            if (closeTarget == pkg) {
+                closeTarget = null
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                android.widget.Toast.makeText(
+                    this@PanelService, "Couldn't find it in Recents. It may already be closed.",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    private fun tryDismissInRecents() {
+        val pkg = closeTarget ?: return
+        val label = AppRepository.get(pkg)?.label ?: return
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() !in homePackages) return
+        val screen = Rect(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+
+        // Find the node naming the app, then the card around it.
+        val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        queue.add(root)
+        var match: android.view.accessibility.AccessibilityNodeInfo? = null
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 800 && match == null) {
+            val n = queue.removeFirst()
+            visited++
+            val words = (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty())
+            if (words.contains(label, ignoreCase = true)) match = n
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        val found = match ?: return
+
+        // 1) The card's own "Close"/"Dismiss" accessibility action.
+        var node: android.view.accessibility.AccessibilityNodeInfo? = found
+        var depth = 0
+        while (node != null && depth < 6) {
+            val action = node.actionList.firstOrNull { a ->
+                val l = a.label?.toString()?.lowercase().orEmpty()
+                a.id == android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS.id ||
+                    "close" in l || "dismiss" in l || "remove" in l
+            }
+            if (action != null && node.performAction(action.id)) {
+                finishClose()
+                return
+            }
+            node = node.parent
+            depth++
+        }
+
+        // 2) Otherwise swipe the card up, exactly as you would.
+        var card: android.view.accessibility.AccessibilityNodeInfo? = found
+        val b = Rect()
+        while (card != null) {
+            card.getBoundsInScreen(b)
+            if (b.width() > screen.width() / 3 && b.height() > screen.height() / 4) break
+            card = card.parent
+        }
+        if (card == null || !Rect.intersects(b, screen) || closeTries > 2) return
+        closeTries++
+        val cx = b.exactCenterX().coerceIn(10f, screen.width() - 10f)
+        val cy = b.exactCenterY().coerceIn(screen.height() * 0.3f, screen.height() * 0.7f)
+        val path = android.graphics.Path().apply {
+            moveTo(cx, cy)
+            lineTo(cx, (cy - screen.height() * 0.55f).coerceAtLeast(5f))
+        }
+        val gesture = android.accessibilityservice.GestureDescription.Builder()
+            .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 220))
+            .build()
+        dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                finishClose()
+            }
+        }, null)
+    }
+
+    private fun finishClose() {
+        if (closeTarget == null) return
+        closeTarget = null
+        scope.launch {
+            delay(450)
+            // Leave Recents: back to the app you were using, or home if you closed that one.
+            performGlobalAction(if (closeWasForeground) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
+        }
+    }
+
+    // ----- Closing a window with its X: drop it from the window list -----
+
+    private var appWindowPkgs: Set<String> = emptySet()
+
+    private fun onPossibleWindowClose(event: AccessibilityEvent) {
+        val words = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).trim().lowercase()
+        if (words != "close" && words != "close window" && words != "close app") return
+        val before = appWindowPkgs
+        val clickedPkg = event.packageName?.toString()
+        scope.launch {
+            delay(700)
+            checkWindows()
+            val gone = (before - appWindowPkgs).toMutableSet()
+            if (clickedPkg != null && clickedPkg in before && clickedPkg !in appWindowPkgs) gone += clickedPkg
+            gone.forEach { PanelState.remove(it) }
+        }
+    }
+
     private fun onRecentsClick(event: AccessibilityEvent) {
         val words = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
         if ("close all" in words || "clear all" in words) {
@@ -349,6 +473,9 @@ class PanelService : AccessibilityService() {
             }
         }
         PanelState.windowsDebug.value = summary.toString().trim()
+        appWindowPkgs = list.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .mapNotNull { w -> runCatching { w.root?.packageName?.toString() }.getOrNull() }
+            .toSet()
         val shade = shadeTitle != null
         if (ime != imeFromWindows || shade != shadeOpen) {
             imeFromWindows = ime
