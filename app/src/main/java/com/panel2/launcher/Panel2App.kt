@@ -17,6 +17,10 @@ class Panel2App : Application() {
         Prefs.placeStarterApps(SystemActions.defaultLaunchers(this)) { pkg ->
             DesktopStore.addApp(pkg, s.gridColumns, s.gridRows)
         }
+        // Earlier builds could miss Messages; make sure it's on the desktop once.
+        Prefs.once("messagesOnDesktop") {
+            SystemActions.messagesPackage(this)?.let { DesktopStore.addApp(it, s.gridColumns, s.gridRows) }
+        }
 
         // Keep the app list fresh when apps are installed, updated or removed.
         val filter = IntentFilter().apply {

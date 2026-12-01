@@ -19,6 +19,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,6 +75,8 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Notifications
@@ -103,6 +106,7 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -222,11 +226,48 @@ class SubMenu(
 
 object MenuSep : MenuNode()
 
+/** How tall a menu may grow: the space between the two panels, set by the panel hosts. */
+val LocalMenuMaxHeight = androidx.compose.runtime.staticCompositionLocalOf { 560.dp }
+
+/** GNOME-style scroll arrow at the top or bottom of a long menu. Tap or hold to scroll. */
+@Composable
+fun MenuScrollArrow(up: Boolean, state: androidx.compose.foundation.gestures.ScrollableState) {
+    val c = LocalPanelColors.current
+    val scope = rememberCoroutineScope()
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(24.dp)
+            .background(c.menuBorder.copy(alpha = 0.15f))
+            .pointerInput(up) {
+                detectTapGestures(onPress = {
+                    val job = scope.launch {
+                        state.animateScrollBy(if (up) -size.height * 4f else size.height * 4f)
+                        while (true) {
+                            state.scrollBy(if (up) -18f else 18f)
+                            delay(16)
+                        }
+                    }
+                    tryAwaitRelease()
+                    job.cancel()
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (up) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            if (up) "Scroll up" else "Scroll down",
+            Modifier.size(20.dp),
+            tint = c.menuText,
+        )
+    }
+}
+
 @Composable
 fun MenuBox(
     width: Dp,
     modifier: Modifier = Modifier,
-    maxHeight: Dp = 560.dp,
+    maxHeight: Dp = LocalMenuMaxHeight.current,
     scroll: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -240,11 +281,32 @@ fun MenuBox(
             .background(c.menu, shape)
             .border(1.dp, c.menuBorder, shape)
             .clip(shape)
-            .pointerInput(Unit) { detectTapGestures(onTap = { }) }
-            .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-            .padding(3.dp),
-        content = content,
-    )
+            .pointerInput(Unit) { detectTapGestures(onTap = { }) },
+    ) {
+        if (scroll) {
+            val state = rememberScrollState()
+            if (state.canScrollBackward) MenuScrollArrow(up = true, state = state)
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(state)
+                    .padding(3.dp),
+                content = content,
+            )
+            if (state.canScrollForward) MenuScrollArrow(up = false, state = state)
+        } else {
+            Column(Modifier.padding(3.dp), content = content)
+        }
+    }
+}
+
+/** A long list inside a menu, with scroll arrows when it doesn't fit. */
+@Composable
+fun ColumnScope.ScrollingMenuList(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    val state = rememberLazyListState()
+    if (state.canScrollBackward) MenuScrollArrow(up = true, state = state)
+    LazyColumn(Modifier.weight(1f, fill = false), state = state, content = content)
+    if (state.canScrollForward) MenuScrollArrow(up = false, state = state)
 }
 
 @Composable
@@ -402,8 +464,8 @@ fun CascadeMenu(
         }
         val sub = open
         if (sub != null) {
-            MenuBox(subWidth, Modifier.padding(start = 2.dp), maxHeight = 470.dp, scroll = false) {
-                LazyColumn {
+            MenuBox(subWidth, Modifier.padding(start = 2.dp), scroll = false) {
+                ScrollingMenuList {
                     items(sub.children) { child -> MenuNodeRow(child, false, {}, close) }
                 }
             }
@@ -499,11 +561,13 @@ fun TopPanelHost(
             ) {
                 val density = LocalDensity.current
                 val containerPx = constraints.maxWidth.toFloat()
+                val usable = (maxHeight - LocalPanelHeights.current.bottom - 4.dp).coerceAtLeast(160.dp)
                 fun offsetFor(menuWidth: Dp): IntOffset {
                     val w = with(density) { menuWidth.toPx() }
                     val x = (anchors[current] ?: 0f).coerceAtMost(containerPx - w).coerceAtLeast(0f)
                     return IntOffset(x.roundToInt(), 0)
                 }
+                CompositionLocalProvider(LocalMenuMaxHeight provides usable) {
                 when (current) {
                     TopMenu.APPS -> CascadeMenu(
                         applicationsNodes(context, controller), close,
@@ -519,6 +583,7 @@ fun TopPanelHost(
                     )
                     TopMenu.TRAY -> TrayMenu(controller, close, Modifier.offset { offsetFor(310.dp) })
                     TopMenu.CLOCK -> ClockMenu(controller, close, Modifier.align(Alignment.TopEnd))
+                }
                 }
             }
         }
@@ -673,7 +738,7 @@ private fun TrayMenu(controller: PanelController, close: () -> Unit, modifier: M
     val context = LocalContext.current
     val notes by Tray.notifications.collectAsState()
     val connected by Tray.connected.collectAsState()
-    MenuBox(310.dp, modifier, maxHeight = 540.dp, scroll = false) {
+    MenuBox(310.dp, modifier, scroll = false) {
         if (!connected) {
             MenuHeader("Notification icons are off")
             MenuItem("Turn On Notification Access", icon = Icons.Filled.Notifications) {
@@ -683,7 +748,7 @@ private fun TrayMenu(controller: PanelController, close: () -> Unit, modifier: M
         } else if (notes.isEmpty()) {
             MenuHeader("No notifications")
         } else {
-            LazyColumn(Modifier.weight(1f, fill = false)) {
+            ScrollingMenuList {
                 items(notes, key = { it.key }) { n ->
                     NotificationRow(
                         n,
@@ -885,7 +950,9 @@ private fun applicationsNodes(context: Context, controller: PanelController): Li
     val s = Prefs.state.value
     val nodes = mutableListOf<MenuNode>()
     groups.forEach { (category, apps) ->
-        nodes += SubMenu(category, icon = categoryIcon(category), children = apps.map { app ->
+        val pinnedFirst = apps.filter { it.pkg in s.pinned }
+        val rest = apps.filterNot { it.pkg in s.pinned }
+        fun appNode(app: AppEntry) =
             MenuAction(
                 app.label,
                 image = app.icon,
@@ -899,7 +966,11 @@ private fun applicationsNodes(context: Context, controller: PanelController): Li
                     ).show()
                 },
             ) { controller.launch(app.pkg) }
-        })
+        val children = mutableListOf<MenuNode>()
+        pinnedFirst.forEach { children += appNode(it) }
+        if (pinnedFirst.isNotEmpty() && rest.isNotEmpty()) children += MenuSep
+        rest.forEach { children += appNode(it) }
+        nodes += SubMenu(category, icon = categoryIcon(category), children = children)
     }
     if (groups.isEmpty()) nodes += MenuAction("Loading…") {}
     nodes += MenuSep
@@ -1120,10 +1191,12 @@ fun BottomPanelHost(
                 val density = LocalDensity.current
                 val menuWidth = 250.dp
                 val w = with(density) { menuWidth.toPx() }
+                val usable = (maxHeight - LocalPanelHeights.current.top - 4.dp).coerceAtLeast(160.dp)
                 val x = (anchors[target] ?: 0f).coerceAtMost(constraints.maxWidth - w).coerceAtLeast(0f)
                 MenuBox(
                     menuWidth,
-                    Modifier
+                    maxHeight = usable,
+                    modifier = Modifier
                         .align(Alignment.BottomStart)
                         .offset { IntOffset(x.roundToInt(), 0) }
                 ) {

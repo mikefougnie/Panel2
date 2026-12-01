@@ -213,4 +213,11 @@ object Prefs {
             putBoolean("seededLaunchers", true)
         }
     }
+
+    /** Runs [block] the first time only. */
+    fun once(key: String, block: () -> Unit) {
+        if (sp.getBoolean("once_$key", false)) return
+        block()
+        edit { putBoolean("once_$key", true) }
+    }
 }

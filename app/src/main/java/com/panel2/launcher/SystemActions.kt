@@ -124,18 +124,33 @@ object SystemActions {
         app(context, "com.google.android.contacts"),
     ).toTypedArray()
 
-    /** Package names for the default top-panel launchers (phone, messages, contacts, browser, camera). */
+    /** Package names for the starter desktop icons: phone, messages, contacts, browser, camera. */
     fun defaultLaunchers(context: Context): List<String> {
         val pm = context.packageManager
         fun resolve(intent: Intent): String? = runCatching {
             pm.resolveActivity(intent, 0)?.activityInfo?.packageName
         }.getOrNull()?.takeIf { it != "android" && isInstalled(context, it) }
+        fun pick(intent: Intent?, vararg known: String): String? =
+            intent?.let { resolve(it) } ?: known.firstOrNull { isInstalled(context, it) }
         return listOfNotNull(
-            resolve(Intent(Intent.ACTION_DIAL)),
-            resolve(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING)),
-            resolve(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS)),
-            resolve(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)),
-            resolve(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)),
+            pick(Intent(Intent.ACTION_DIAL), "com.samsung.android.dialer", "com.google.android.dialer"),
+            messagesPackage(context),
+            pick(null, "com.samsung.android.app.contacts", "com.google.android.contacts"),
+            pick(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.example.com")),
+                "com.sec.android.app.sbrowser", "com.android.chrome"
+            ),
+            pick(
+                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+                "com.sec.android.app.camera", "com.google.android.GoogleCamera"
+            ),
         ).distinct()
+    }
+
+    /** The default SMS app, else Samsung Messages or Google Messages. */
+    fun messagesPackage(context: Context): String? {
+        val sms = runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
+        return listOfNotNull(sms, "com.samsung.android.messaging", "com.google.android.apps.messaging")
+            .firstOrNull { isInstalled(context, it) }
     }
 }
