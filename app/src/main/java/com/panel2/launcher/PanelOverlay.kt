@@ -148,6 +148,7 @@ class PanelOverlay(private val service: PanelService, private val isTop: Boolean
     private fun setExpanded(value: Boolean) {
         if (expanded == value) return
         expanded = value
+        service.onPanelExpanded(isTop, value)
         params.height = if (value) WindowManager.LayoutParams.MATCH_PARENT else collapsedHeightPx()
         if (shown) runCatching { windowManager.updateViewLayout(view, params) }
     }

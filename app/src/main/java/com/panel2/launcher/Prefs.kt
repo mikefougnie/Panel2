@@ -74,6 +74,8 @@ data class PanelSettings(
     val windowedApps: Boolean = false,
     /** New windows fill the space between the panels (true) or float in a cascade (false). */
     val fillWorkArea: Boolean = true,
+    /** Parrot-style title bars on app windows. */
+    val windowChrome: Boolean = true,
     val fileManager: String? = null,
 
     val gridColumns: Int = 5,
@@ -117,6 +119,7 @@ object Keys {
     const val HIDE_LANDSCAPE = "hideInLandscape"
     const val WINDOWED = "windowedApps"
     const val FILL_AREA = "fillWorkArea"
+    const val CHROME = "windowChrome"
     const val SPECIAL_ICONS = "showSpecialIcons"
     const val ICON_LABELS = "iconLabels"
 }
@@ -177,6 +180,7 @@ object Prefs {
             maxTasks = sp.getInt("maxTasks", d.maxTasks),
             windowedApps = sp.getBoolean(Keys.WINDOWED, d.windowedApps),
             fillWorkArea = sp.getBoolean(Keys.FILL_AREA, d.fillWorkArea),
+            windowChrome = sp.getBoolean(Keys.CHROME, d.windowChrome),
             fileManager = sp.getString("fileManager", null),
             gridColumns = sp.getInt("gridColumns", d.gridColumns),
             gridRows = sp.getInt("gridRows", d.gridRows),

@@ -33,6 +33,62 @@ class PanelService : AccessibilityService() {
     private var locked = false
     private var registered = false
     private var lastReason: String? = null
+
+    // ----- Parrot-style window title bars -----
+    private var chrome: ChromeManager? = null
+    private var topExpanded = false
+    private var bottomExpanded = false
+    private var lastChrome = 0L
+    private var chromeJob: kotlinx.coroutines.Job? = null
+    private var panelsShown = true
+
+    fun onPanelExpanded(isTop: Boolean, value: Boolean) {
+        if (isTop) topExpanded = value else bottomExpanded = value
+        chrome?.setSuppressed(!panelsShown || topExpanded || bottomExpanded)
+    }
+
+    private fun refreshChrome() {
+        if (!Prefs.state.value.windowChrome) {
+            chrome?.clear()
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastChrome < 120) {
+            if (chromeJob?.isActive != true) {
+                chromeJob = scope.launch {
+                    delay(130)
+                    refreshChrome()
+                }
+            }
+            return
+        }
+        lastChrome = now
+        val list = try { windows } catch (e: Exception) { emptyList<AccessibilityWindowInfo>() }
+        val manager = chrome ?: ChromeManager(this).also { chrome = it }
+        manager.update(manager.findCaptions(list))
+    }
+
+    fun pressChrome(cap: Caption, kind: ChromeButton) {
+        val list = try { windows } catch (e: Exception) { emptyList<AccessibilityWindowInfo>() }
+        val pressed = chrome?.press(cap, kind, list) == true
+        if (kind == ChromeButton.CLOSE) {
+            if (pressed) {
+                scope.launch {
+                    delay(700)
+                    checkWindows()
+                    if (cap.pkg !in appWindowPkgs) PanelState.remove(cap.pkg)
+                    refreshChrome()
+                }
+            } else {
+                closeViaRecents(cap.pkg)
+            }
+        } else {
+            scope.launch {
+                delay(400)
+                refreshChrome()
+            }
+        }
+    }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -473,6 +529,7 @@ class PanelService : AccessibilityService() {
             }
         }
         PanelState.windowsDebug.value = summary.toString().trim()
+        refreshChrome()
         appWindowPkgs = list.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .mapNotNull { w -> runCatching { w.root?.packageName?.toString() }.getOrNull() }
             .toSet()
@@ -516,6 +573,9 @@ class PanelService : AccessibilityService() {
         val ime = imeFromWindows || imeFromInsets
         top?.setShown(show)
         bottom?.setShown(show && !(ime && bottomOverlapsKeyboard))
+        panelsShown = show
+        chrome?.setSuppressed(!show || topExpanded || bottomExpanded)
+        if (!s.windowChrome) chrome?.clear()
 
         if (reason != null && reason != lastReason) {
             val app = fg?.let { AppRepository.get(it)?.label ?: it } ?: "home screen"
@@ -546,6 +606,8 @@ class PanelService : AccessibilityService() {
         top?.destroy()
         bottom?.destroy()
         probe?.detach()
+        chrome?.destroy()
+        chrome = null
         top = null
         bottom = null
         probe = null

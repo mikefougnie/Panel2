@@ -538,6 +538,13 @@ private fun SettingsScreen(
             }
             item {
                 SwitchRow(
+                    "Panel2 window title bars",
+                    "Parrot-style coloured close, minimise and maximise on the left of app windows",
+                    settings.windowChrome
+                ) { Prefs.setFlag(Keys.CHROME, it) }
+            }
+            item {
+                SwitchRow(
                     "Windows fill the space between the panels",
                     "Off: windows open smaller and cascade, like a desktop",
                     settings.fillWorkArea
