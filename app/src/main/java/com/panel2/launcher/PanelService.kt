@@ -93,6 +93,10 @@ class PanelService : AccessibilityService() {
                 top?.ensure()
                 bottom?.ensure()
                 updateVisibility()
+                // Take closed apps off the window list.
+                CloseTracker.poll(this@PanelService).forEach { pkg ->
+                    if (pkg != PanelState.foreground.value) PanelState.remove(pkg)
+                }
             }
         }
     }

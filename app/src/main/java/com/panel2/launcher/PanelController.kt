@@ -66,6 +66,8 @@ class PanelController(private val context: Context) {
         Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_WIDGETS, true)
     )
 
+    fun openFolder(name: String) = SystemActions.openFolder(context, name)
+
     fun openSettings() = start(Intent(context, SettingsActivity::class.java))
 
     fun appInfo(pkg: String) = start(

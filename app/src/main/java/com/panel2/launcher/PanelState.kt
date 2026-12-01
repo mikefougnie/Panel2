@@ -45,6 +45,48 @@ object PanelState {
     }
 }
 
+/**
+ * Notices when apps are closed (swiped away in Recents, "Close all", or finished) by watching
+ * Android's activity events, which needs Usage access. Android gives no other way to know.
+ */
+object CloseTracker {
+    private const val RESUMED = 1
+    private const val PAUSED = 2
+    private const val STOPPED = 23
+    private const val DESTROYED = 24
+
+    private var lastQuery = System.currentTimeMillis()
+    private val alive = HashMap<String, MutableSet<String>>()
+
+    /** Returns apps whose last open screen was closed since the previous call. */
+    fun poll(context: Context): List<String> = runCatching {
+        if (!UsageAccess.granted(context)) return@runCatching emptyList<String>()
+        val usm = context.getSystemService(UsageStatsManager::class.java) ?: return@runCatching emptyList<String>()
+        val now = System.currentTimeMillis()
+        val events = usm.queryEvents(lastQuery - 1_000, now)
+        lastQuery = now
+        val closed = LinkedHashSet<String>()
+        val e = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            val pkg = e.packageName ?: continue
+            val cls = e.className ?: continue
+            when (e.eventType) {
+                RESUMED, PAUSED, STOPPED -> {
+                    alive.getOrPut(pkg) { mutableSetOf() }.add(cls)
+                    closed.remove(pkg)
+                }
+                DESTROYED -> {
+                    val set = alive.getOrPut(pkg) { mutableSetOf() }
+                    set.remove(cls)
+                    if (set.isEmpty()) closed.add(pkg)
+                }
+            }
+        }
+        closed.toList()
+    }.getOrDefault(emptyList())
+}
+
 /** Optional fallback: recent apps from Usage Access when the accessibility service is off. */
 object UsageAccess {
     @Suppress("DEPRECATION")

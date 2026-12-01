@@ -210,8 +210,9 @@ private fun SettingsScreen(
             }
             item {
                 SetupRow(
-                    "Usage access (optional)",
-                    "Fills the window list with recent apps if tracking is off",
+                    "Clear closed apps from the window list",
+                    if (usage) "On: apps disappear from the window list when you close them"
+                    else "Allow Usage access for Panel2 so it can tell when an app is closed",
                     usage,
                 ) { open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
             }

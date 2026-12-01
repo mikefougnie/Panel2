@@ -381,7 +381,7 @@ fun DesktopGrid(
 private fun openSpecial(type: ItemType, controller: PanelController, context: android.content.Context) {
     when (type) {
         ItemType.COMPUTER -> controller.settings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
-        ItemType.HOME -> controller.start(*SystemActions.files(context))
+        ItemType.HOME -> controller.openFolder("")
         ItemType.TRASH -> {
             Toast.makeText(context, "Opening your file manager — its recycle bin holds deleted files", Toast.LENGTH_SHORT).show()
             controller.start(*SystemActions.files(context))

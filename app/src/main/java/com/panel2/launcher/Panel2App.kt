@@ -10,6 +10,8 @@ import androidx.core.content.ContextCompat
 class Panel2App : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Lets file managers be handed a plain folder path (file://), which many of them need.
+        android.os.StrictMode.setVmPolicy(android.os.StrictMode.VmPolicy.Builder().build())
         Prefs.init(this)
         AppRepository.init(this)
         DesktopStore.init(this)

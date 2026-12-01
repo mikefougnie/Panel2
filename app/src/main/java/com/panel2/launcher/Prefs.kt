@@ -58,7 +58,7 @@ data class PanelSettings(
     val overlayEnabled: Boolean = true,
     val coverSystemBars: Boolean = true,
     val matchBarHeights: Boolean = true,
-    val tallTopPanel: Boolean = true,
+    val tallTopPanel: Boolean = false,
     val topHeight: Int = 30,
     val bottomHeight: Int = 44,
     val autoHideFullscreen: Boolean = false,

@@ -635,32 +635,56 @@ private fun TopBar(
             }
     ) {
         val compact = maxWidth < 480.dp
-        val trayRoom = ((maxWidth - (if (compact) 360.dp else 420.dp)) / 20.dp).toInt().coerceIn(1, 8)
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            PanelMenuButton(
-                "Applications", open == TopMenu.APPS, h.top,
-                onClick = { onToggle(TopMenu.APPS) }, onAnchor = { onAnchor(TopMenu.APPS, it) },
+        // Clock and status icons are measured first so they always fit; the menus come next;
+        // the notification icons get whatever room is left (showing "+N" for the rest).
+        androidx.compose.ui.layout.Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                    PanelMenuButton(
+                        "Applications", open == TopMenu.APPS, h.top,
+                        onClick = { onToggle(TopMenu.APPS) }, onAnchor = { onAnchor(TopMenu.APPS, it) },
+                    )
+                    PanelMenuButton(
+                        "Places", open == TopMenu.PLACES, h.top,
+                        onClick = { onToggle(TopMenu.PLACES) }, onAnchor = { onAnchor(TopMenu.PLACES, it) },
+                    )
+                    PanelMenuButton(
+                        "System", open == TopMenu.SYSTEM, h.top,
+                        onClick = { onToggle(TopMenu.SYSTEM) }, onAnchor = { onAnchor(TopMenu.SYSTEM, it) },
+                    )
+                }
+                BoxWithConstraints(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
+                    if (settings.showTray) {
+                        val room = ((maxWidth - 30.dp) / 19.dp).toInt().coerceIn(0, 8)
+                        if (room > 0 || maxWidth > 24.dp) {
+                            TrayIcons(room.coerceAtLeast(0), open == TopMenu.TRAY, { onToggle(TopMenu.TRAY) }, { onAnchor(TopMenu.TRAY, it) })
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                    if (settings.showNetwork) NetworkIndicators(controller)
+                    if (settings.showBattery) BatteryIndicator(compact)
+                    PanelMenuButton(
+                        clockText(settings), open == TopMenu.CLOCK, h.top,
+                        onClick = { onToggle(TopMenu.CLOCK) }, onAnchor = { onAnchor(TopMenu.CLOCK, it) },
+                    )
+                }
+            },
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0)
+            val right = measurables[2].measure(loose)
+            val menus = measurables[0].measure(
+                loose.copy(maxWidth = (constraints.maxWidth - right.width).coerceAtLeast(0))
             )
-            PanelMenuButton(
-                "Places", open == TopMenu.PLACES, h.top,
-                onClick = { onToggle(TopMenu.PLACES) }, onAnchor = { onAnchor(TopMenu.PLACES, it) },
-            )
-            PanelMenuButton(
-                "System", open == TopMenu.SYSTEM, h.top,
-                onClick = { onToggle(TopMenu.SYSTEM) }, onAnchor = { onAnchor(TopMenu.SYSTEM, it) },
-            )
-
-            Spacer(Modifier.weight(1f))
-
-            if (settings.showTray) {
-                TrayIcons(trayRoom, open == TopMenu.TRAY, { onToggle(TopMenu.TRAY) }, { onAnchor(TopMenu.TRAY, it) })
+            val trayWidth = (constraints.maxWidth - right.width - menus.width).coerceAtLeast(0)
+            val tray = measurables[1].measure(loose.copy(minWidth = trayWidth, maxWidth = trayWidth))
+            val height = constraints.maxHeight
+            layout(constraints.maxWidth, height) {
+                menus.place(0, (height - menus.height) / 2)
+                tray.place(menus.width, (height - tray.height) / 2)
+                right.place(constraints.maxWidth - right.width, (height - right.height) / 2)
             }
-            if (settings.showNetwork) NetworkIndicators(controller)
-            if (settings.showBattery) BatteryIndicator(compact)
-            PanelMenuButton(
-                clockText(settings), open == TopMenu.CLOCK, h.top,
-                onClick = { onToggle(TopMenu.CLOCK) }, onAnchor = { onAnchor(TopMenu.CLOCK, it) },
-            )
         }
     }
 }
@@ -723,6 +747,9 @@ private fun TrayIcons(maxIcons: Int, active: Boolean, onClick: () -> Unit, onAnc
             Icon(Icons.Filled.NotificationsOff, "Notifications off", Modifier.size(iconSize), tint = c.dimText)
         } else {
             byApp.take(maxIcons).forEach { TrayIcon(it, iconSize) }
+            if (maxIcons == 0 && byApp.isNotEmpty()) {
+                Icon(Icons.Filled.Notifications, "Notifications", Modifier.size(iconSize), tint = c.text)
+            }
             if (byApp.size > maxIcons) {
                 Text("+${byApp.size - maxIcons}", color = c.text, fontSize = 11.sp)
             }
@@ -878,9 +905,9 @@ private fun NetworkIndicators(controller: PanelController) {
                     controller.settings(Settings.ACTION_WIRELESS_SETTINGS)
                 }
             }
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (st.airplane) {
             Icon(Icons.Filled.AirplanemodeActive, "Airplane mode", Modifier.size(s), tint = c.text)
@@ -924,7 +951,7 @@ private fun BatteryIndicator(compact: Boolean) {
             if (battery.second) Icons.Filled.BatteryChargingFull else Icons.Filled.BatteryFull,
             null, Modifier.size((h.top.value * 0.5f).coerceIn(13f, 18f).dp), tint = c.text
         )
-        Text("${battery.first}%", color = c.text, fontSize = if (compact) 10.sp else 11.sp)
+        Text("${battery.first}%", color = c.text, fontSize = if (compact) 9.sp else 11.sp)
     }
 }
 
@@ -981,9 +1008,9 @@ private fun placesNodes(context: Context, controller: PanelController): List<Men
     fun open(name: String) = MenuAction(
         when (name) { "Download" -> "Downloads"; "Movies" -> "Videos"; else -> name },
         iconRes = folder,
-    ) { controller.start(*SystemActions.folder(context, name)) }
+    ) { controller.openFolder(name) }
     return listOf(
-        MenuAction("Home Folder", iconRes = R.drawable.ic_tango_home) { controller.start(*SystemActions.files(context)) },
+        MenuAction("Home Folder", iconRes = R.drawable.ic_tango_home) { controller.openFolder("") },
         MenuAction("Desktop", iconRes = folder) { controller.showDesktop() },
         open("Documents"),
         open("Download"),

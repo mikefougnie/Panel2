@@ -7,6 +7,8 @@ import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.os.Environment
+import java.io.File
 import android.widget.Toast
 
 /** Intents for the Places menu, desktop icons and calendar, using the chosen file manager. */
@@ -61,23 +63,57 @@ object SystemActions {
         ).toTypedArray()
     }
 
-    /** Opens a folder such as "Download" in the file manager, falling back to its home screen. */
-    fun folder(context: Context, name: String): Array<Intent> {
-        val dir = DocumentsContract.buildDocumentUri(STORAGE_AUTHORITY, "primary:$name")
+    /**
+     * Opens a folder such as "Download" in the chosen file manager. There's no standard way to do
+     * this on Android, so the common methods are tried in turn, using only ones the file manager
+     * says it understands. Falls back to opening the file manager itself.
+     */
+    fun openFolder(context: Context, name: String) {
+        val path = if (name.isEmpty()) Environment.getExternalStorageDirectory()
+        else File(Environment.getExternalStorageDirectory(), name)
         val fm = fileManager(context)
-        return listOfNotNull(
-            fm?.let {
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(dir, DocumentsContract.Document.MIME_TYPE_DIR)
-                    .setPackage(it)
-            },
-            *files(context),
-        ).toTypedArray()
+        val pm = context.packageManager
+        val folderIntents = mutableListOf<Intent>()
+        if (fm == "com.sec.android.app.myfiles") {
+            folderIntents += Intent("samsung.myfiles.intent.action.LAUNCH_MY_FILES")
+                .setPackage(fm)
+                .putExtra("samsung.myfiles.intent.extra.START_PATH", path.absolutePath)
+        }
+        val fileUri = Uri.fromFile(path)
+        val docUri = DocumentsContract.buildDocumentUri(STORAGE_AUTHORITY, "primary:$name")
+        val attempts = listOf(
+            fileUri to "resource/folder",
+            fileUri to "inode/directory",
+            fileUri to "vnd.android.document/directory",
+            docUri to DocumentsContract.Document.MIME_TYPE_DIR,
+        )
+        if (fm != null) {
+            attempts.forEach { (uri, type) ->
+                val i = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, type)
+                    .setPackage(fm)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val handles = runCatching { pm.queryIntentActivities(i, 0).isNotEmpty() }.getOrDefault(false)
+                if (handles) folderIntents += i
+            }
+        } else {
+            // No file manager: Android's own Files screen can show a folder.
+            folderIntents += Intent(Intent.ACTION_VIEW).setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+        }
+        for (i in folderIntents) {
+            try {
+                context.startActivity(Intent(i).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (e: Exception) {
+                // try the next method
+            }
+        }
+        val label = fm?.let { AppRepository.get(it)?.label } ?: "Your file manager"
+        if (name.isNotEmpty()) {
+            Toast.makeText(context, "$label can't be opened at a folder, so it opened normally", Toast.LENGTH_LONG).show()
+        }
+        start(context, *files(context))
     }
-
-    fun downloads(context: Context): Array<Intent> =
-        if (fileManager(context) != null) folder(context, "Download")
-        else arrayOf(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS), *files(context))
 
     fun gallery(context: Context): Array<Intent> = listOfNotNull(
         app(context, "com.sec.android.gallery3d"),
