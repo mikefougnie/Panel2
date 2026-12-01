@@ -46,18 +46,31 @@ data class PanelColors(
 
 private const val CLEARLOOKS_BLUE = 0xFF86ABD9
 private const val BREEZE_BLUE = 0xFF3DAEE9
+private const val KALI_BLUE = 0xFF367BF0
+private const val PARROT_TEAL = 0xFF1EB6A6
 
-enum class ThemeLook { CLEARLOOKS, BREEZE, BREEZE_DARK }
+enum class ThemeLook { CLEARLOOKS, BREEZE, BREEZE_DARK, KALI, PARROT }
 
 fun lookFor(dark: Boolean, s: PanelSettings): ThemeLook = when {
-    dark -> ThemeLook.BREEZE_DARK
+    dark -> when (s.darkStyle) {
+        DarkStyle.KALI -> ThemeLook.KALI
+        DarkStyle.PARROT -> ThemeLook.PARROT
+        DarkStyle.BREEZE_DARK -> ThemeLook.BREEZE_DARK
+    }
     s.lightStyle == LightStyle.BREEZE -> ThemeLook.BREEZE
     else -> ThemeLook.CLEARLOOKS
 }
 
 fun accentFor(look: ThemeLook, accent: Accent): Color =
     if (accent == Accent.AUTO) {
-        Color(if (look == ThemeLook.CLEARLOOKS) CLEARLOOKS_BLUE else BREEZE_BLUE)
+        Color(
+            when (look) {
+                ThemeLook.CLEARLOOKS -> CLEARLOOKS_BLUE
+                ThemeLook.KALI -> KALI_BLUE
+                ThemeLook.PARROT -> PARROT_TEAL
+                else -> BREEZE_BLUE
+            }
+        )
     } else {
         Color(accent.argb)
     }
@@ -111,6 +124,18 @@ fun panelColors(look: ThemeLook, accent: Color, opacity: Float): PanelColors {
             buttonBorder = Color(0xFFBDC3C7),
             isDark = false,
         )
+        // Kali Linux: near-black panels and menus, Kali blue selection.
+        ThemeLook.KALI -> darkPanel(
+            accent, a,
+            panel = Color(0xFF111316), menu = Color(0xFF1A1D21), border = Color(0xFF2C3036),
+            button = Color(0xFF1E2227), text = Color(0xFFE6E8EB), dim = Color(0xFF8A9099),
+        )
+        // Parrot OS: charcoal panels and menus, teal selection.
+        ThemeLook.PARROT -> darkPanel(
+            accent, a,
+            panel = Color(0xFF151515), menu = Color(0xFF1E1E1E), border = Color(0xFF303030),
+            button = Color(0xFF232323), text = Color(0xFFE2E2E2), dim = Color(0xFF8E8E8E),
+        )
         ThemeLook.BREEZE_DARK -> PanelColors(
             panelTop = Color(0xFF31363B).copy(alpha = a),
             panelBottom = Color(0xFF31363B).copy(alpha = a),
@@ -135,6 +160,32 @@ fun panelColors(look: ThemeLook, accent: Color, opacity: Float): PanelColors {
         )
     }
 }
+
+private fun darkPanel(
+    accent: Color, alpha: Float,
+    panel: Color, menu: Color, border: Color, button: Color, text: Color, dim: Color,
+) = PanelColors(
+    panelTop = panel.copy(alpha = alpha),
+    panelBottom = panel.copy(alpha = alpha),
+    panelEdge = Color.Black,
+    panelHighlight = Color(0x00FFFFFF),
+    text = text,
+    dimText = dim,
+    iconTint = lerp(accent, Color.White, 0.2f),
+    menu = menu,
+    menuText = text,
+    menuBorder = border,
+    highlight = accent,
+    highlightTop = accent,
+    highlightBorder = accent,
+    highlightText = Color.White,
+    buttonTop = button,
+    buttonBottom = button,
+    buttonActiveTop = lerp(panel, accent, 0.35f),
+    buttonActiveBottom = lerp(panel, accent, 0.35f),
+    buttonBorder = border,
+    isDark = true,
+)
 
 val LocalPanelColors = staticCompositionLocalOf {
     panelColors(ThemeLook.CLEARLOOKS, Color(CLEARLOOKS_BLUE), 1f)
@@ -176,6 +227,24 @@ fun Panel2Theme(settings: PanelSettings, content: @Composable () -> Unit) {
     val look = lookFor(dark, settings)
     val accent = accentFor(look, settings.accent)
     val scheme = when (look) {
+        ThemeLook.KALI, ThemeLook.PARROT -> {
+            val kali = look == ThemeLook.KALI
+            darkColorScheme(
+                primary = accent,
+                onPrimary = Color.White,
+                secondary = accent,
+                background = Color(if (kali) 0xFF111316 else 0xFF151515),
+                surface = Color(if (kali) 0xFF111316 else 0xFF151515),
+                surfaceVariant = Color(if (kali) 0xFF1E2227 else 0xFF232323),
+                surfaceContainer = Color(if (kali) 0xFF1A1D21 else 0xFF1E1E1E),
+                surfaceContainerHigh = Color(if (kali) 0xFF1E2227 else 0xFF232323),
+                surfaceContainerHighest = Color(if (kali) 0xFF262A30 else 0xFF2A2A2A),
+                onBackground = Color(0xFFE6E8EB),
+                onSurface = Color(0xFFE6E8EB),
+                onSurfaceVariant = Color(0xFF9AA0A8),
+                outline = Color(if (kali) 0xFF3A3F46 else 0xFF3C3C3C),
+            )
+        }
         ThemeLook.BREEZE_DARK -> darkColorScheme(
             primary = accent,
             onPrimary = Color.White,

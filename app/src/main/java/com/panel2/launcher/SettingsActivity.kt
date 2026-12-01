@@ -261,11 +261,19 @@ private fun SettingsScreen(
                             )
                         }
                     }
-                    Text(
-                        "Dark theme: Breeze Dark",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
+                    Label("Dark theme")
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DarkStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = settings.darkStyle == style,
+                                onClick = { Prefs.setDarkStyle(style) },
+                                label = { Text(style.label) },
+                            )
+                        }
+                    }
                 }
             }
             item {

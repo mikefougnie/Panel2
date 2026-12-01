@@ -14,6 +14,11 @@ enum class LightStyle(val label: String) {
     CLEARLOOKS("Clearlooks"), BREEZE("Breeze")
 }
 
+/** The dark look. */
+enum class DarkStyle(val label: String) {
+    KALI("Kali dark"), PARROT("Parrot dark"), BREEZE_DARK("Breeze Dark")
+}
+
 enum class Accent(val label: String, val argb: Long) {
     AUTO("Theme default", 0),
     BREEZE_BLUE("Breeze blue", 0xFF3DAEE9),
@@ -38,6 +43,7 @@ data class PanelSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: Accent = Accent.AUTO,
     val lightStyle: LightStyle = LightStyle.CLEARLOOKS,
+    val darkStyle: DarkStyle = DarkStyle.KALI,
     val panelOpacity: Float = 1f,
 
     /** "system", "builtin:N", "colors", "image:<file name>" or legacy "custom". */
@@ -142,6 +148,7 @@ object Prefs {
             themeMode = enumPref("theme", d.themeMode),
             accent = enumPref("accent", d.accent),
             lightStyle = enumPref("lightStyle", d.lightStyle),
+            darkStyle = enumPref("darkStyle", d.darkStyle),
             panelOpacity = sp.getFloat("opacity", d.panelOpacity),
             wallpaper = sp.getString("wallpaper", null) ?: d.wallpaper,
             customWallpaper = sp.getString("customWallpaper", null),
@@ -202,6 +209,7 @@ object Prefs {
     fun setTheme(mode: ThemeMode) = edit { putString("theme", mode.name) }
     fun setAccent(accent: Accent) = edit { putString("accent", accent.name) }
     fun setLightStyle(style: LightStyle) = edit { putString("lightStyle", style.name) }
+    fun setDarkStyle(style: DarkStyle) = edit { putString("darkStyle", style.name) }
     fun setOpacity(value: Float) = edit { putFloat("opacity", value) }
     fun setMaxTasks(value: Int) = edit { putInt("maxTasks", value) }
     fun setFlag(key: String, value: Boolean) = edit { putBoolean(key, value) }
