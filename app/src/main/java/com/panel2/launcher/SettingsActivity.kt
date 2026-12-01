@@ -87,12 +87,12 @@ class SettingsActivity : ComponentActivity() {
     private val pickImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             lifecycleScope.launch {
-                val f = WallpaperGallery.add(this, uri)
+                val f = WallpaperGallery.add(this@SettingsActivity, uri)
                 if (f != null) {
                     Prefs.setWallpaper("image:${f.name}")
                     resumeTick++
                 } else {
-                    Toast.makeText(this, "Couldn't open that picture", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@SettingsActivity, "Couldn't open that picture", Toast.LENGTH_SHORT).show()
                 }
             }
         }
